@@ -3,7 +3,12 @@ name: Build melali.fm Release APK
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'signing/**'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-melali-fm:
@@ -26,21 +31,33 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Generate Release Signing Keystore
+      - name: Setup Permanent Release Signing Keystore
         run: |
-          keytool -genkeypair -v \
-            -keystore melalifm-release.jks \
-            -storetype PKCS12 \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -alias melalifm \
-            -storepass melalifm2026 \
-            -keypass melalifm2026 \
-            -dname "CN=melali.fm, OU=Mobile, O=melali.fm, L=Denpasar, ST=Bali, C=ID"
+          mkdir -p signing
+          if [ ! -f signing/melalifm-release.jks ]; then
+            echo "Generating permanent melali.fm release keystore..."
+            keytool -genkeypair -v \
+              -keystore signing/melalifm-release.jks \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias melalifm \
+              -storepass melalifm2026 \
+              -keypass melalifm2026 \
+              -dname "CN=melali.fm, OU=Mobile, O=melali.fm, L=Denpasar, ST=Bali, C=ID"
+
+            git config user.name "melali.fm CI"
+            git config user.email "ci@melali.fm"
+            git add -f signing/melalifm-release.jks
+            git commit -m "chore: persist permanent melali.fm release signing keystore [skip ci]"
+            git push origin main
+          else
+            echo "Reusing persisted permanent melali.fm release keystore."
+          fi
 
           {
-            echo "storeFile=melalifm-release.jks"
+            echo "storeFile=signing/melalifm-release.jks"
             echo "storePassword=melalifm2026"
             echo "keyAlias=melalifm"
             echo "keyPassword=melalifm2026"
@@ -54,14 +71,15 @@ jobs:
 
       - name: Prepare Release Artifacts
         run: |
+          VERSION=$(grep 'bitchordVersionName' build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           mkdir -p release-apks
           for apk in app/build/outputs/apk/prod/release/*.apk; do
             base=$(basename "$apk")
             case "$base" in
-              *universal*) cp "$apk" "release-apks/melali.fm-v1.10.1-universal-release.apk" ;;
-              *arm64-v8a*) cp "$apk" "release-apks/melali.fm-v1.10.1-arm64-v8a-release.apk" ;;
-              *armeabi-v7a*) cp "$apk" "release-apks/melali.fm-v1.10.1-armeabi-v7a-release.apk" ;;
-              *x86_64*) cp "$apk" "release-apks/melali.fm-v1.10.1-x86_64-release.apk" ;;
+              *universal*) cp "$apk" "release-apks/melali.fm-v${VERSION}-universal-release.apk" ;;
+              *arm64-v8a*) cp "$apk" "release-apks/melali.fm-v${VERSION}-arm64-v8a-release.apk" ;;
+              *armeabi-v7a*) cp "$apk" "release-apks/melali.fm-v${VERSION}-armeabi-v7a-release.apk" ;;
+              *x86_64*) cp "$apk" "release-apks/melali.fm-v${VERSION}-x86_64-release.apk" ;;
               *) cp "$apk" "release-apks/$base" ;;
             esac
           done

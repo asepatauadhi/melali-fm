@@ -1,9 +1,13 @@
 package com.music.bitchord
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import androidx.annotation.OptIn
 import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -18,7 +22,10 @@ import coil3.svg.SvgDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okhttp3.OkHttpClient
 import com.music.bitchord.ui.performance.AndroidDevicePerformance
+import com.music.bitchord.ui.performance.AppBackgroundState
 import com.music.bitchord.ui.performance.DevicePerformance
+import com.music.bitchord.ui.player.clearArtworkBackdropMemoryCaches
+import com.music.bitchord.ui.player.clearArtworkPaletteMemoryCache
 import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.DebugLog
 import com.music.bitchord.data.YouTubeThumbnailFallback
@@ -73,6 +80,20 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // Classify hardware tier first so Coil, AppSettings defaults, Haze/Blur,
         // and animation budgets immediately adapt for low-end devices.
         AndroidDevicePerformance.init(this)
+        // Track foreground/background transitions so background playback (e.g.
+        // while gaming) immediately drops UI bitmap caches and throttles loops.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(
+            object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) {
+                    AppBackgroundState.setBackground(false)
+                }
+
+                override fun onStop(owner: LifecycleOwner) {
+                    AppBackgroundState.setBackground(true)
+                    trimUiMemoryCaches()
+                }
+            },
+        )
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.
         AndroidStreamHooks.installEarly()
@@ -256,6 +277,28 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // waiting for the next play to trigger a flush. Off the joined thread:
         // a service that is slow to answer must not delay the first frame.
         ScrobbleRetry.flushAsync()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
+        ) {
+            trimUiMemoryCaches()
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        trimUiMemoryCaches()
+    }
+
+    private fun trimUiMemoryCaches() {
+        runCatching {
+            SingletonImageLoader.get(this).memoryCache?.clear()
+        }
+        runCatching { clearArtworkBackdropMemoryCaches() }
+        runCatching { clearArtworkPaletteMemoryCache() }
     }
 
     /**

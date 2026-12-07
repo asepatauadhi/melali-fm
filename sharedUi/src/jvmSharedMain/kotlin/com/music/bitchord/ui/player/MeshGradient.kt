@@ -389,6 +389,11 @@ private val artworkPaletteCache = object : LinkedHashMap<String, MeshPalette>(0,
 
 internal fun cachedArtworkPalette(imageUrl: String?): MeshPalette? = imageUrl?.let(artworkPaletteCache::get)
 
+/** Releases cached artwork palettes when the UI moves to background or under memory pressure. */
+fun clearArtworkPaletteMemoryCache() {
+    artworkPaletteCache.clear()
+}
+
 internal suspend fun prefetchArtworkPalette(context: PlatformContext, imageUrl: String): MeshPalette? {
     cachedArtworkPalette(imageUrl)?.let { return it }
     val bitmap = loadArtworkPaletteBitmap(context, imageUrl) ?: return null

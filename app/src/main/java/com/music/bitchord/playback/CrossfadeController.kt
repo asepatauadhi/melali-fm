@@ -11,6 +11,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.performance.AppBackgroundState
 import com.music.bitchord.data.settings.MixBlend
 import com.music.bitchord.data.settings.MixDeck
 import com.music.bitchord.data.settings.MixTransitionView
@@ -852,7 +853,7 @@ class CrossfadeController(
                 tick()
                 delay(
                     when (phase) {
-                        Phase.IDLE -> IDLE_STEP_MS
+                        Phase.IDLE -> idleStepMs()
                         Phase.ARMING -> ARM_STEP_MS
                         Phase.FADING -> FADE_STEP_MS
                         Phase.SLEEP_FADE -> FADE_STEP_MS
@@ -863,6 +864,28 @@ class CrossfadeController(
                 )
             }
         }
+    }
+
+    /**
+     * Adaptive idle poll interval: avoids waking the main thread 4x/sec while
+     * gaming or when crossfade/Automix are disabled, while still waking at full
+     * 250ms cadence as soon as a track nears a transition window.
+     */
+    private fun idleStepMs(): Long {
+        if (easing != null) return IDLE_STEP_MS
+        val transitionsEnabled = AppSettings.crossfadeSeconds.value > 0 || AppSettings.smartFadeEnabled.value
+        val inBg = AppBackgroundState.isInBackground
+        if (!transitionsEnabled) {
+            return if (inBg) 4_000L else 1_500L
+        }
+        if (inBg) {
+            val p = active()
+            if (!p.isPlaying) return 3_000L
+            val dur = p.duration
+            val rem = if (dur > 0L) dur - p.currentPosition else Long.MAX_VALUE
+            if (rem > 25_000L) return 1_500L
+        }
+        return IDLE_STEP_MS
     }
 
     fun release() {
@@ -937,9 +960,11 @@ class CrossfadeController(
         // simply froze on the previous pair, so a track that had not been
         // analysed kept showing the *departing* track's "analysed" until
         // ticking resumed.
-        publishAnalysisState()
-        publishAutomixDetail()
-        expireMixPreview()
+        if (!AppBackgroundState.isInBackground) {
+            publishAnalysisState()
+            publishAutomixDetail()
+            expireMixPreview()
+        }
 
         if (easing != null && phase == Phase.IDLE) driveEase()
 

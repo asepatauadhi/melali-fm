@@ -103,6 +103,8 @@ import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.listentogether.partyUpcomingAfter
 import com.music.bitchord.R
 import com.music.bitchord.data.LocalMediaRepository
+import com.music.bitchord.ui.performance.AppBackgroundState
+import com.music.bitchord.ui.performance.DevicePerformance
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.canvas.CanvasRepository
 import com.music.bitchord.data.innertube.InnertubeParser
@@ -7162,8 +7164,9 @@ class PlaybackService : MediaLibraryService() {
             return
         }
         val nextIndex = player.nextMediaItemIndex
+        val lookaheadDepth = if (AppBackgroundState.isInBackground) 1 else AudioCache.QUEUE_DEPTH
         val upcomingSongs = if (nextIndex != C.INDEX_UNSET) {
-            val end = (nextIndex + AudioCache.QUEUE_DEPTH - 1).coerceAtMost(player.mediaItemCount - 1)
+            val end = (nextIndex + lookaheadDepth - 1).coerceAtMost(player.mediaItemCount - 1)
             // A video about to be converted plays under another id, so every
             // byte warmed for it now would be wasted.
             (nextIndex..end).map(player::getMediaItemAt)
@@ -7446,17 +7449,12 @@ class PlaybackService : MediaLibraryService() {
                     // Only two primitive preference values. Queue JSON is
                     // written from onTimelineChanged, never from this loop.
                     savePlaybackState(player)
-                    // The renderer can settle on its format a moment after the
-                    // track change, which no callback of ours follows up on.
-                    publishNerdStats()
-                    // The backstop for the second look. The callbacks that
-                    // start it fire at moments a track may not be resolved
-                    // yet — the resolve happens on the loader thread when the
-                    // source is opened, which for a track skipped to directly
-                    // is after its own transition has been and gone. Cheap to
-                    // repeat: it returns immediately unless the track is
-                    // pending and nothing is already looking.
-                    lookForBetterCopy(player)
+                    // Skip UI-only nerd stats & second-player lossless auditioning
+                    // while the app is in the background (e.g. while gaming).
+                    if (!AppBackgroundState.isInBackground) {
+                        publishNerdStats()
+                        lookForBetterCopy(player)
+                    }
                 } else if (speakers.active) {
                     // On a speaker (Cast, the watch) the phone's player is held paused on
                     // purpose and the receiver owns the clock, so the branch above never runs and
@@ -7479,7 +7477,7 @@ class PlaybackService : MediaLibraryService() {
                     remoteSampling = false
                     ListeningRecorder.onStopped()
                 }
-                delay(PROGRESS_SAMPLE_MS)
+                delay(if (AppBackgroundState.isInBackground) BACKGROUND_PROGRESS_SAMPLE_MS else PROGRESS_SAMPLE_MS)
             }
         }
     }
@@ -7581,16 +7579,20 @@ class PlaybackService : MediaLibraryService() {
      *    is genuinely struggling, and coming back with a second of audio in
      *    hand only buys the next stall.
      */
-    private fun farBufferingLoadControl() = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(
-            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-            /* maxBufferMs = */ FAR_BUFFER_MS,
-            /* bufferForPlaybackMs = */ START_PLAYBACK_MS,
-            /* bufferForPlaybackAfterRebufferMs = */ RESUME_PLAYBACK_MS,
-        )
-        .setTargetBufferBytes(FAR_BUFFER_BYTES)
-        .setBackBuffer(/* backBufferDurationMs = */ BACK_BUFFER_MS, /* retainBackBufferFromKeyframe = */ true)
-        .build()
+    private fun farBufferingLoadControl(): DefaultLoadControl {
+        val targetBytes = if (DevicePerformance.isLowEnd) LOW_END_BUFFER_BYTES else FAR_BUFFER_BYTES
+        val backBufferMs = if (DevicePerformance.isLowEnd) LOW_END_BACK_BUFFER_MS else BACK_BUFFER_MS
+        return DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                /* maxBufferMs = */ FAR_BUFFER_MS,
+                /* bufferForPlaybackMs = */ START_PLAYBACK_MS,
+                /* bufferForPlaybackAfterRebufferMs = */ RESUME_PLAYBACK_MS,
+            )
+            .setTargetBufferBytes(targetBytes)
+            .setBackBuffer(/* backBufferDurationMs = */ backBufferMs, /* retainBackBufferFromKeyframe = */ true)
+            .build()
+    }
 
     /**
      * Renderers whose audio sink only skips silence worth skipping.
@@ -8806,11 +8808,14 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun startLyricsTicker() {
+        if (!AppSettings.syncedLyrics.value) return
         if (lyricsTickerJob?.isActive == true) return
         lyricsTickerJob = scope.launch(Dispatchers.Main) {
-            while (isActive) {
+            while (isActive && AppSettings.syncedLyrics.value) {
                 updateLyricSubtitle()
-                delay(500L)
+                // Throttle notification metadata IPC while in background so games
+                // aren't hit by 2Hz SystemUI notification re-layouts.
+                delay(if (AppBackgroundState.isInBackground) 2_500L else 500L)
             }
         }
     }
@@ -10565,6 +10570,7 @@ class PlaybackService : MediaLibraryService() {
 
         /** How often played-seconds are sampled off the player. */
         const val PROGRESS_SAMPLE_MS = 5_000L
+        const val BACKGROUND_PROGRESS_SAMPLE_MS = 12_000L
 
         /** How often [driveDirectWindow] checks whether the next track's window has opened. */
         const val DIRECT_WINDOW_STEP_MS = 500L
@@ -10611,6 +10617,9 @@ class PlaybackService : MediaLibraryService() {
 
         /** ~6 minutes at 160kbps: a whole track, for all but the longest. */
         const val FAR_BUFFER_BYTES = 8 * 1024 * 1024
+        /** Compact 3 MB audio buffer on low-end phones (still ~2-3 min of audio) to leave RAM for games. */
+        const val LOW_END_BUFFER_BYTES = 3 * 1024 * 1024
+        const val LOW_END_BACK_BUFFER_MS = 15 * 1000
 
         /**
          * A short nudge backwards, and no more: this shares the byte ceiling

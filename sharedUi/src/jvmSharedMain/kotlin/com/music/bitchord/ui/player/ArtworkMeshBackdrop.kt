@@ -581,6 +581,14 @@ private val fullBlurCache = object : LinkedHashMap<String, ImageBitmap>(0, 0.75f
     override fun removeEldestEntry(eldest: Map.Entry<String, ImageBitmap>) = size > 8
 }
 
+/** Releases cached mesh/blur bitmaps when the UI goes to background or under memory pressure. */
+fun clearArtworkBackdropMemoryCaches() {
+    fullBlurCache.clear()
+    meshCache.clear()
+    lastClipMesh = null
+    preparedAutoMixAmbient = null
+}
+
 /** Three small box passes approximate a broad Gaussian blur at thumbnail scale. */
 private fun ImageBitmap.boxBlurred(passes: Int): ImageBitmap {
     val width = width
