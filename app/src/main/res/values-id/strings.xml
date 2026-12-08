@@ -1590,6 +1590,8 @@
     <string name="replay_year_summary_minutes">Menit didengarkan</string>
     <string name="replay_year_mute">Bisukan cerita</string>
     <string name="replay_year_unmute">Bunyikan cerita</string>
+    <string name="seamless_transition">Seamless Transition</string>
+    <string name="seamless_transition_subtitle">Transisi mulus antar lagu ala Spotify Premium tanpa jeda kosong</string>
     <string name="enhanced_music_randomizer">Enhanced Music Randomizer</string>
     <string name="enhanced_music_randomizer_subtitle">Algoritma antrean otomatis pintar ala Spotify yang memadukan suasana, selera, dan penemuan lagu baru</string>
     <string name="yo_easter_egg_subtitle">Ketuk untuk memunculkan notifikasi</string>

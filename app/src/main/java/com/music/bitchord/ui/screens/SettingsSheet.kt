@@ -236,6 +236,7 @@ fun SettingsScreen(
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
     val crossfade by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
+    val seamlessTransition by AppSettings.seamlessTransition.collectAsStateWithLifecycle()
     val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
     val automixModels by AutomixModels.state.collectAsStateWithLifecycle()
     val automixPerformance by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
@@ -809,6 +810,23 @@ fun SettingsScreen(
                     )
                 }
             }
+            val seamlessTitle = stringResource(R.string.seamless_transition)
+            row(seamlessTitle, "seamless", "transition", "spotify", "crossfade", "gapless", "smooth", "mix") {
+                BypassedByBitPerfect(bitPerfectReady) {
+                    SettingsRow(
+                        icon = SfIcons.Waves,
+                        title = seamlessTitle,
+                        subtitle = stringResource(R.string.seamless_transition_subtitle),
+                        trailing = {
+                            IosSwitch(
+                                checked = seamlessTransition,
+                                onCheckedChange = AppSettings::setSeamlessTransition,
+                            )
+                        },
+                        onClick = { AppSettings.setSeamlessTransition(!seamlessTransition) },
+                    )
+                }
+            }
             // Automix decides its own length from each pair of tracks —
             // tempo, key, structure — so it replaces the manual slider rather
             // than needing it set to anything first.
@@ -820,7 +838,11 @@ fun SettingsScreen(
                             icon = SfIcons.Waves,
                             title = crossfadeTitle,
                             subtitle = stringResource(R.string.crossfade_subtitle),
-                            value = if (crossfade == 0) stringResource(R.string.off) else "${crossfade}s",
+                            value = if (crossfade == 0) {
+                                if (seamlessTransition) "Auto (5s)" else stringResource(R.string.off)
+                            } else {
+                                "${crossfade}s"
+                            },
                             sliderValue = crossfade.toFloat(),
                             onSliderValue = { AppSettings.setCrossfadeSeconds(it.roundToInt()) },
                             valueRange = 0f..12f,

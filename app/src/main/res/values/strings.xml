@@ -1499,6 +1499,8 @@
     <string name="replay_year_mute">Mute the story</string>
     <string name="replay_year_unmute">Unmute the story</string>
     <!-- melali.fm features -->
+    <string name="seamless_transition">Seamless Transition</string>
+    <string name="seamless_transition_subtitle">Blends songs smoothly into each other like Spotify Premium with zero dead air</string>
     <string name="enhanced_music_randomizer">Enhanced Music Randomizer</string>
     <string name="enhanced_music_randomizer_subtitle">Smarter Spotify-style infinite queue algorithm that blends mood, taste, and fresh discovery</string>
     <string name="yo_easter_egg_title" translatable="false">AJSISNSOAJAOAOAPPPAPAPA</string>

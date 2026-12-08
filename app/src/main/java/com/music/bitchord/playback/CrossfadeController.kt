@@ -873,7 +873,7 @@ class CrossfadeController(
      */
     private fun idleStepMs(): Long {
         if (easing != null) return IDLE_STEP_MS
-        val transitionsEnabled = AppSettings.crossfadeSeconds.value > 0 || AppSettings.smartFadeEnabled.value
+        val transitionsEnabled = configuredFadeMs() > 0L || AppSettings.smartFadeEnabled.value
         val inBg = AppBackgroundState.isInBackground
         if (!transitionsEnabled) {
             return if (inBg) 4_000L else 1_500L
@@ -3236,7 +3236,14 @@ class CrossfadeController(
 
     // ---- Numbers ------------------------------------------------------------
 
-    private fun configuredFadeMs(): Long = AppSettings.crossfadeSeconds.value * 1000L
+    private fun configuredFadeMs(): Long {
+        val manualSec = AppSettings.crossfadeSeconds.value
+        return when {
+            manualSec > 0 -> manualSec * 1000L
+            AppSettings.seamlessTransition.value -> 5_000L
+            else -> 0L
+        }
+    }
 
     /**
      * The configured length, kept off tracks too short to spend it on. A fade
