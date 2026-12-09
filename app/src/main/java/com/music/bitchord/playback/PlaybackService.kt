@@ -2176,8 +2176,8 @@ class PlaybackService : MediaLibraryService() {
             onHandoff = ::adoptPlayer,
             analysisFor = { item -> trackAnalyzer.analysisFor(item.mediaId) },
             requestAnalysis = { item, durationMs ->
-                // Skip heavy ONNX neural-network analysis while Gaming Mode is active in background.
-                if (!(AppBackgroundState.isInBackground && AppSettings.gamingMode.value)) {
+                // Skip heavy ONNX neural-network analysis in Gaming Mode or "Imma sleep yo" screen-off mode.
+                if (!isUltraLowPowerBackground()) {
                     item.localConfiguration?.uri?.let { uri ->
                         trackAnalyzer.request(item.mediaId, uri, durationMs / 1000.0)
                     }
@@ -4563,6 +4563,9 @@ class PlaybackService : MediaLibraryService() {
         if (ended && SleepTimer.afterTrack.value) {
             pauseActiveForSleep()
             SleepTimer.cancel()
+            if (AppSettings.immaSleepYo.value) {
+                performImmaSleepForceExit()
+            }
         }
         if (exoPlayer.isPlaying) registerCurrentPlay()
         savePlaybackState(exoPlayer)
@@ -7167,7 +7170,7 @@ class PlaybackService : MediaLibraryService() {
             if (preferredPrefetchRequest != null) cancelPrefetch()
             return
         }
-        if (AppBackgroundState.isInBackground && AppSettings.gamingMode.value) {
+        if (isUltraLowPowerBackground()) {
             if (preferredPrefetchRequest != null) cancelPrefetch()
             return
         }
@@ -7487,7 +7490,7 @@ class PlaybackService : MediaLibraryService() {
                 }
                 delay(
                     when {
-                        AppBackgroundState.isInBackground && AppSettings.gamingMode.value -> GAMING_PROGRESS_SAMPLE_MS
+                        isUltraLowPowerBackground() -> GAMING_PROGRESS_SAMPLE_MS
                         AppBackgroundState.isInBackground -> BACKGROUND_PROGRESS_SAMPLE_MS
                         else -> PROGRESS_SAMPLE_MS
                     },
@@ -7543,6 +7546,9 @@ class PlaybackService : MediaLibraryService() {
 
                     pauseActiveForSleep()
                     SleepTimer.cancel()
+                    if (AppSettings.immaSleepYo.value) {
+                        performImmaSleepForceExit()
+                    }
                 } finally {
                     faded?.volume = 1f
                 }
@@ -8679,8 +8685,42 @@ class PlaybackService : MediaLibraryService() {
     }
 
 
+    private fun isUltraLowPowerBackground(): Boolean =
+        (AppBackgroundState.isInBackground && AppSettings.gamingMode.value) ||
+            (AppBackgroundState.isScreenOff && AppSettings.immaSleepYo.value)
+
+    /**
+     * "Imma sleep yo": cleanly persists playback state, stops foreground service,
+     * removes the task, and terminates the process so the phone CPU/RAM stays 100% idle.
+     */
+    private fun performImmaSleepForceExit() {
+        scope.launch(Dispatchers.Main) {
+            runCatching {
+                cancelPrefetch()
+                player?.let {
+                    it.pause()
+                    saveQueueSnapshotImmediately(it)
+                    savePlaybackState(it)
+                }
+                ListeningStats.flush()
+                eachPlayer {
+                    runCatching {
+                        it.stop()
+                        it.release()
+                    }
+                }
+                @Suppress("DEPRECATION")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+            delay(250L)
+            android.os.Process.killProcess(android.os.Process.myPid())
+            kotlin.system.exitProcess(0)
+        }
+    }
+
     private val gamingBackgroundListener: () -> Unit = {
-        if (AppSettings.gamingMode.value) {
+        if (isUltraLowPowerBackground()) {
             scope.launch(Dispatchers.Main) {
                 cancelPrefetch()
                 if (crossfade?.isTransitioning() != true) {
@@ -8851,15 +8891,15 @@ class PlaybackService : MediaLibraryService() {
         if (lyricsTickerJob?.isActive == true) return
         lyricsTickerJob = scope.launch(Dispatchers.Main) {
             while (isActive && AppSettings.syncedLyrics.value) {
-                val gamingBg = AppBackgroundState.isInBackground && AppSettings.gamingMode.value
-                if (!gamingBg) {
+                val ultraLowPower = isUltraLowPowerBackground()
+                if (!ultraLowPower) {
                     updateLyricSubtitle()
                 }
                 // Pause/throttle notification metadata IPC while in background so games
-                // aren't hit by SystemUI notification re-layouts.
+                // and sleep mode aren't hit by SystemUI notification re-layouts.
                 delay(
                     when {
-                        gamingBg -> 4_000L
+                        ultraLowPower -> 4_000L
                         AppBackgroundState.isInBackground -> 2_500L
                         else -> 500L
                     },

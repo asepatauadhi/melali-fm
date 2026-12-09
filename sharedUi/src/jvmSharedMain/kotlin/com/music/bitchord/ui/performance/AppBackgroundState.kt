@@ -3,17 +3,17 @@ package com.music.bitchord.ui.performance
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Tracks whether the app UI is currently in the background (e.g. while the user
- * is playing a game or using another app with music playing in the background).
- *
- * Driven by `ProcessLifecycleOwner` in `BitChordApplication` so `PlaybackService`,
- * `CrossfadeController`, and UI caches can immediately drop non-essential work
- * and free RAM for the foreground app.
+ * Tracks whether the app UI is currently in the background or the screen is off
+ * (e.g. while gaming or sleeping with music playing).
  */
 object AppBackgroundState {
 
     @Volatile
     var isInBackground: Boolean = false
+        private set
+
+    @Volatile
+    var isScreenOff: Boolean = false
         private set
 
     private val backgroundListeners = CopyOnWriteArrayList<() -> Unit>()
@@ -22,9 +22,21 @@ object AppBackgroundState {
         val changed = isInBackground != background
         isInBackground = background
         if (changed && background) {
-            for (listener in backgroundListeners) {
-                runCatching { listener() }
-            }
+            notifyListeners()
+        }
+    }
+
+    fun setScreenOff(screenOff: Boolean) {
+        val changed = isScreenOff != screenOff
+        isScreenOff = screenOff
+        if (changed && screenOff) {
+            notifyListeners()
+        }
+    }
+
+    private fun notifyListeners() {
+        for (listener in backgroundListeners) {
+            runCatching { listener() }
         }
     }
 

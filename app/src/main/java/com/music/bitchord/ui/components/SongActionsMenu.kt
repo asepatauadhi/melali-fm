@@ -7,9 +7,27 @@ import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.R
 
 import android.net.Uri
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -678,6 +696,13 @@ private fun SleepTimerPicker(palette: ArtworkPalette, onBack: () -> Unit) {
             onClick = { AppSettings.setSleepTimerFadeOut(!fadeOut) },
             iconTint = palette.accent,
         )
+        val immaSleepYo by AppSettings.immaSleepYo.collectAsStateWithLifecycle()
+        IosMenuRow(
+            label = stringResource(R.string.imma_sleep_yo),
+            icon = if (immaSleepYo) SfIcons.Check else null,
+            onClick = { AppSettings.setImmaSleepYo(!immaSleepYo) },
+            iconTint = palette.accent,
+        )
 
         if (chosen != null || afterTrack) {
             ActionRow(SfIcons.Close, stringResource(R.string.turn_off_timer), accent = palette.accent) {
@@ -743,55 +768,249 @@ private fun CustomSleepTimerPage(
     onBack: () -> Unit,
     onStart: (Int) -> Unit,
 ) {
-    var minutes by remember { mutableIntStateOf(initialMinutes) }
-    val foreground = MaterialTheme.colorScheme.onBackground
-    val readout = iosMenuColors().label
+    var minutes by remember { mutableIntStateOf(initialMinutes.coerceIn(1, SleepTimer.MAX_MINUTES)) }
+    val colors = iosMenuColors()
+    val readout = colors.label
+    val secondary = colors.secondaryLabel
+    val accent = palette.accent
+    val stopAtText = remember(minutes) {
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.MINUTE, minutes)
+        String.format(Locale.getDefault(), "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+    }
 
-    Column(Modifier.fillMaxWidth()) {
+    // Dial maps 0..180 min around the 360-degree ring for fine bedtime control;
+    // steppers allow going all the way up to 720 min (12 hours).
+    val dialMaxMinutes = 180
+    val dialFraction = (minutes.coerceAtMost(dialMaxMinutes).toFloat() / dialMaxMinutes.toFloat()).coerceIn(0.01f, 1f)
+
+    fun updateFromPoint(offset: Offset, size: Size) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val angleRad = atan2((offset.y - cy).toDouble(), (offset.x - cx).toDouble())
+        var deg = Math.toDegrees(angleRad) + 90.0
+        if (deg < 0.0) deg += 360.0
+        val mapped = ((deg / 360.0) * dialMaxMinutes).roundToInt().coerceIn(1, dialMaxMinutes)
+        minutes = mapped
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         SleepTimerHeader(
             title = stringResource(R.string.sleep_timer_custom),
-            subtitle = stringResource(R.string.pause_after_a_while),
+            subtitle = stringResource(R.string.sleep_timer_stops_at, stopAtText),
             onBack = onBack,
         )
         HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
 
-        Text(
-            text = sleepDuration(minutes),
-            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = readout,
-            textAlign = TextAlign.Center,
+        Spacer(Modifier.height(14.dp))
+
+        // Interactive circular bedtime dial with ambient night glow, 60 clock ticks & draggable arc
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp, bottom = 8.dp),
-        )
+                .size(204.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { pos ->
+                        updateFromPoint(pos, Size(size.width.toFloat(), size.height.toFloat()))
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        updateFromPoint(change.position, Size(size.width.toFloat(), size.height.toFloat()))
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(204.dp)) {
+                val strokeW = 14.dp.toPx()
+                val pad = strokeW + 8.dp.toPx()
+                val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
+                val topLeft = Offset(pad, pad)
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = arcSize.width / 2f
+
+                // Soft ambient bedtime glow behind dial
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.18f),
+                            accent.copy(alpha = 0.05f),
+                            Color.Transparent,
+                        ),
+                        center = center,
+                        radius = size.minDimension / 2f,
+                    ),
+                    radius = size.minDimension / 2f,
+                    center = center,
+                )
+
+                // 60 subtle radial clock ticks around the inner bezel
+                val innerTickR = radius - strokeW * 0.95f
+                for (i in 0 until 60) {
+                    val isMajor = i % 5 == 0
+                    val rad = Math.toRadians(i * 6.0 - 90.0)
+                    val len = if (isMajor) 7.dp.toPx() else 3.5.dp.toPx()
+                    val start = Offset(
+                        x = center.x + (innerTickR - len) * cos(rad).toFloat(),
+                        y = center.y + (innerTickR - len) * sin(rad).toFloat(),
+                    )
+                    val end = Offset(
+                        x = center.x + innerTickR * cos(rad).toFloat(),
+                        y = center.y + innerTickR * sin(rad).toFloat(),
+                    )
+                    drawLine(
+                        color = readout.copy(alpha = if (isMajor) 0.34f else 0.14f),
+                        start = start,
+                        end = end,
+                        strokeWidth = if (isMajor) 1.6.dp.toPx() else 1.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                // Track ring
+                drawArc(
+                    color = readout.copy(alpha = 0.12f),
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                )
+
+                // Active luminous sweep arc
+                val sweep = (dialFraction * 360f).coerceAtLeast(6f)
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.72f),
+                            accent,
+                            Color(0xFF9C7BFF),
+                            accent,
+                        ),
+                        center = center,
+                    ),
+                    startAngle = -90f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                )
+
+                // Glowing draggable thumb knob at arc end
+                val endRad = Math.toRadians(sweep - 90.0)
+                val knobCenter = Offset(
+                    x = center.x + radius * cos(endRad).toFloat(),
+                    y = center.y + radius * sin(endRad).toFloat(),
+                )
+                drawCircle(
+                    color = accent.copy(alpha = 0.38f),
+                    radius = 12.dp.toPx(),
+                    center = knobCenter,
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 7.dp.toPx(),
+                    center = knobCenter,
+                )
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = sleepDuration(minutes),
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
+                    ),
+                    color = readout,
+                )
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(0.5.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(50))
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = "☾ $stopAtText",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = readout.copy(alpha = 0.92f),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Precision stepper pills (-15m, -1m, +1m, +15m)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            StepButton(
-                label = "−",
-                contentDescription = stringResource(R.string.less),
-                enabled = minutes > SleepTimer.STEP_MINUTES,
-            ) { minutes -= SleepTimer.STEP_MINUTES }
-            ThinSlider(
-                value = SleepTimer.fractionOf(minutes),
-                onValueChange = { minutes = SleepTimer.minutesAt(it) },
-                idleHeight = 6.dp,
-                activeHeight = 10.dp,
-                activeColor = foreground.copy(alpha = 0.92f),
-                inactiveColor = foreground.copy(alpha = 0.26f),
-                modifier = Modifier.weight(1f),
-            )
-            StepButton(
-                label = "+",
-                contentDescription = stringResource(R.string.more),
-                enabled = minutes < SleepTimer.MAX_MINUTES,
-            ) { minutes += SleepTimer.STEP_MINUTES }
+            listOf(-15 to "−15m", -1 to "−1m", 1 to "+1m", 15 to "+15m").forEach { (delta, label) ->
+                val enabled = (minutes + delta) in 1..SleepTimer.MAX_MINUTES
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(readout.copy(alpha = if (enabled) 0.10f else 0.04f))
+                        .clickable(enabled = enabled) {
+                            minutes = (minutes + delta).coerceIn(1, SleepTimer.MAX_MINUTES)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (enabled) readout else secondary.copy(alpha = 0.35f),
+                    )
+                }
+            }
         }
-        Spacer(Modifier.height(16.dp))
+
+        Spacer(Modifier.height(10.dp))
+
+        // Quick bedtime chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            listOf(10 to "10m", 25 to "25m", 45 to "45m", 90 to "1h30", 120 to "2h").forEach { (preset, label) ->
+                val active = minutes == preset
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (active) accent.copy(alpha = 0.28f) else readout.copy(alpha = 0.07f))
+                        .border(
+                            width = 0.6.dp,
+                            color = if (active) accent else readout.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(50),
+                        )
+                        .clickable { minutes = preset }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) readout else secondary,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
         HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
         ActionRow(SfIcons.SleepTimer, stringResource(R.string.start_sleep_timer), accent = palette.accent) {
             onStart(minutes)

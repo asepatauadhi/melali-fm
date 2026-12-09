@@ -301,6 +301,12 @@ object AppSettings {
     val autoMixArtwork = _autoMixArtwork.asStateFlow()
     val sleepTimerFadeOut = MutableStateFlow(true)
 
+    /**
+     * "Imma sleep yo": keeps the phone cool & ultra-low-RAM when screen is off,
+     * and force-closes the entire app cleanly when the sleep timer expires.
+     */
+    val immaSleepYo = MutableStateFlow(false)
+
     /** The CPU budget used by Beat This! and vocal analysis for Automix. */
     val automixPerformanceMode = MutableStateFlow(AutomixPerformanceMode.BALANCED)
     val skipSilence = MutableStateFlow(false)
@@ -1072,6 +1078,7 @@ object AppSettings {
             miniPlayerTransition = prefs.getBoolean(KEY_AUTOMIX_MINI_ART_TRANSITION, false),
         )
         sleepTimerFadeOut.value = prefs.getBoolean(KEY_SLEEP_TIMER_FADE_OUT, true)
+        immaSleepYo.value = prefs.getBoolean(KEY_IMMA_SLEEP_YO, false)
         val defaultAutomixMode = if (DevicePerformance.isLowEnd) {
             AutomixPerformanceMode.EFFICIENT
         } else {
@@ -1446,6 +1453,11 @@ object AppSettings {
     fun setSleepTimerFadeOut(value: Boolean) {
         sleepTimerFadeOut.value = value
         prefs.edit().putBoolean(KEY_SLEEP_TIMER_FADE_OUT, value).apply()
+    }
+
+    fun setImmaSleepYo(value: Boolean) {
+        immaSleepYo.value = value
+        prefs.edit().putBoolean(KEY_IMMA_SLEEP_YO, value).apply()
     }
 
     fun setAutomixPerformanceMode(value: AutomixPerformanceMode) {
@@ -2453,6 +2465,7 @@ object AppSettings {
     private const val KEY_AUTOMIX_ART_TRANSITION = "automix_art_transition"
     private const val KEY_AUTOMIX_MINI_ART_TRANSITION = "automix_mini_art_transition"
     private const val KEY_SLEEP_TIMER_FADE_OUT = "sleep_timer_fade_out"
+    private const val KEY_IMMA_SLEEP_YO = "imma_sleep_yo"
     private const val KEY_AUTOMIX_PERFORMANCE_MODE = "automix_performance_mode"
     private const val KEY_SKIP_SILENCE = "skip_silence"
     private const val KEY_OUTPUT_PCM_MODE = "output_pcm_mode"

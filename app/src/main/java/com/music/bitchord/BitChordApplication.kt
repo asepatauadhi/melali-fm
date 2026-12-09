@@ -1,7 +1,11 @@
 package com.music.bitchord
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.annotation.OptIn
 import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -94,6 +98,27 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                 }
             },
         )
+        // Track screen off/on for "Imma sleep yo" cool-down & ultra-low-RAM sleep mode.
+        runCatching {
+            val screenFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+            registerReceiver(
+                object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        when (intent?.action) {
+                            Intent.ACTION_SCREEN_OFF -> {
+                                AppBackgroundState.setScreenOff(true)
+                                if (AppSettings.immaSleepYo.value) trimUiMemoryCaches()
+                            }
+                            Intent.ACTION_SCREEN_ON -> AppBackgroundState.setScreenOff(false)
+                        }
+                    }
+                },
+                screenFilter,
+            )
+        }
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.
         AndroidStreamHooks.installEarly()
@@ -302,11 +327,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         }
         runCatching { clearArtworkBackdropMemoryCaches() }
         runCatching { clearArtworkPaletteMemoryCache() }
-        if (AppSettings.gamingMode.value) {
+        if (AppSettings.gamingMode.value || (AppBackgroundState.isScreenOff && AppSettings.immaSleepYo.value)) {
             val now = android.os.SystemClock.elapsedRealtime()
             if (now - lastGamingGcMs > 30_000L) {
                 lastGamingGcMs = now
-                // Encourage ART to release freed bitmap pages back to Linux for the foreground game.
+                // Encourage ART to release freed bitmap pages back to Linux for games or sleep.
                 System.gc()
             }
         }

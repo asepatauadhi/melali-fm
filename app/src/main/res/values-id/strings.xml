@@ -1590,6 +1590,8 @@
     <string name="replay_year_summary_minutes">Menit didengarkan</string>
     <string name="replay_year_mute">Bisukan cerita</string>
     <string name="replay_year_unmute">Bunyikan cerita</string>
+    <string name="imma_sleep_yo_subtitle">Jaga HP tetap dingin &amp; hemat RAM saat layar mati, lalu tutup paksa aplikasi otomatis saat Sleep Timer habis</string>
+    <string name="sleep_timer_stops_at">Berhenti pukul %1$s</string>
     <string name="gaming_mode">Gaming Mode</string>
     <string name="gaming_mode_subtitle">Hemat RAM dan CPU secara ekstrem di background saat main game tanpa mengganggu musik</string>
     <string name="seamless_transition">Seamless Transition</string>

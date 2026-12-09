@@ -875,20 +875,21 @@ class CrossfadeController(
         if (easing != null) return IDLE_STEP_MS
         val transitionsEnabled = configuredFadeMs() > 0L || AppSettings.smartFadeEnabled.value
         val inBg = AppBackgroundState.isInBackground
-        val gamingBg = inBg && AppSettings.gamingMode.value
+        val ultraLowPower = (inBg && AppSettings.gamingMode.value) ||
+            (AppBackgroundState.isScreenOff && AppSettings.immaSleepYo.value)
         if (!transitionsEnabled) {
             return when {
-                gamingBg -> 5_000L
+                ultraLowPower -> 5_000L
                 inBg -> 4_000L
                 else -> 1_500L
             }
         }
-        if (inBg) {
+        if (inBg || ultraLowPower) {
             val p = active()
-            if (!p.isPlaying) return if (gamingBg) 5_000L else 3_000L
+            if (!p.isPlaying) return if (ultraLowPower) 5_000L else 3_000L
             val dur = p.duration
             val rem = if (dur > 0L) dur - p.currentPosition else Long.MAX_VALUE
-            if (gamingBg && rem > 15_000L) return 2_500L
+            if (ultraLowPower && rem > 15_000L) return 2_500L
             if (rem > 25_000L) return 1_500L
         }
         return IDLE_STEP_MS
