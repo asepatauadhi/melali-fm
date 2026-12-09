@@ -293,12 +293,23 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         trimUiMemoryCaches()
     }
 
+    @Volatile
+    private var lastGamingGcMs: Long = 0L
+
     private fun trimUiMemoryCaches() {
         runCatching {
             SingletonImageLoader.get(this).memoryCache?.clear()
         }
         runCatching { clearArtworkBackdropMemoryCaches() }
         runCatching { clearArtworkPaletteMemoryCache() }
+        if (AppSettings.gamingMode.value) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastGamingGcMs > 30_000L) {
+                lastGamingGcMs = now
+                // Encourage ART to release freed bitmap pages back to Linux for the foreground game.
+                System.gc()
+            }
+        }
     }
 
     /**

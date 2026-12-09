@@ -318,6 +318,7 @@ fun SettingsScreen(
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
     val localMusicFolderUri by AppSettings.localMusicFolderUri.collectAsStateWithLifecycle()
     val highPerformanceMode by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
+    val gamingMode by AppSettings.gamingMode.collectAsStateWithLifecycle()
     val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
     val currentDisplay = LocalView.current.display
     val supportedRefreshRates = remember(currentDisplay) {
@@ -1493,6 +1494,21 @@ fun SettingsScreen(
         }
 
         if (shows(SettingsCategory.PERFORMANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.performance)) {
+            val gamingModeTitle = stringResource(R.string.gaming_mode)
+            row(gamingModeTitle, "game", "gaming", "ram", "memory", "background", "lag", "low ram") {
+                SettingsRow(
+                    icon = SfIcons.Performance,
+                    title = gamingModeTitle,
+                    subtitle = stringResource(R.string.gaming_mode_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = gamingMode,
+                            onCheckedChange = AppSettings::setGamingMode,
+                        )
+                    },
+                    onClick = { AppSettings.setGamingMode(!gamingMode) },
+                )
+            }
             val highPerformanceModeTitle = stringResource(R.string.high_performance_mode)
             row(highPerformanceModeTitle, "frame rate", "refresh rate", "hz", "battery", "smooth") {
                 SettingsRow(

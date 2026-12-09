@@ -1941,6 +1941,7 @@ class PlaybackService : MediaLibraryService() {
         observeScrobbling()
         observeDiscord()
         watchSleepTimer()
+        AppBackgroundState.addBackgroundListener(gamingBackgroundListener)
         val restored = if (PartyPersonalQueueStash.hasStash()) {
             val stashed = PartyPersonalQueueStash.load()
             PartyPersonalQueueStash.clear()
@@ -2175,8 +2176,11 @@ class PlaybackService : MediaLibraryService() {
             onHandoff = ::adoptPlayer,
             analysisFor = { item -> trackAnalyzer.analysisFor(item.mediaId) },
             requestAnalysis = { item, durationMs ->
-                item.localConfiguration?.uri?.let { uri ->
-                    trackAnalyzer.request(item.mediaId, uri, durationMs / 1000.0)
+                // Skip heavy ONNX neural-network analysis while Gaming Mode is active in background.
+                if (!(AppBackgroundState.isInBackground && AppSettings.gamingMode.value)) {
+                    item.localConfiguration?.uri?.let { uri ->
+                        trackAnalyzer.request(item.mediaId, uri, durationMs / 1000.0)
+                    }
                 }
             },
             // "Incoming" and "outgoing" here are session roles, not players:
@@ -7163,6 +7167,10 @@ class PlaybackService : MediaLibraryService() {
             if (preferredPrefetchRequest != null) cancelPrefetch()
             return
         }
+        if (AppBackgroundState.isInBackground && AppSettings.gamingMode.value) {
+            if (preferredPrefetchRequest != null) cancelPrefetch()
+            return
+        }
         val nextIndex = player.nextMediaItemIndex
         val lookaheadDepth = if (AppBackgroundState.isInBackground) 1 else AudioCache.QUEUE_DEPTH
         val upcomingSongs = if (nextIndex != C.INDEX_UNSET) {
@@ -7477,7 +7485,13 @@ class PlaybackService : MediaLibraryService() {
                     remoteSampling = false
                     ListeningRecorder.onStopped()
                 }
-                delay(if (AppBackgroundState.isInBackground) BACKGROUND_PROGRESS_SAMPLE_MS else PROGRESS_SAMPLE_MS)
+                delay(
+                    when {
+                        AppBackgroundState.isInBackground && AppSettings.gamingMode.value -> GAMING_PROGRESS_SAMPLE_MS
+                        AppBackgroundState.isInBackground -> BACKGROUND_PROGRESS_SAMPLE_MS
+                        else -> PROGRESS_SAMPLE_MS
+                    },
+                )
             }
         }
     }
@@ -7580,8 +7594,16 @@ class PlaybackService : MediaLibraryService() {
      *    hand only buys the next stall.
      */
     private fun farBufferingLoadControl(): DefaultLoadControl {
-        val targetBytes = if (DevicePerformance.isLowEnd) LOW_END_BUFFER_BYTES else FAR_BUFFER_BYTES
-        val backBufferMs = if (DevicePerformance.isLowEnd) LOW_END_BACK_BUFFER_MS else BACK_BUFFER_MS
+        val targetBytes = when {
+            AppSettings.gamingMode.value -> GAMING_BUFFER_BYTES
+            DevicePerformance.isLowEnd -> LOW_END_BUFFER_BYTES
+            else -> FAR_BUFFER_BYTES
+        }
+        val backBufferMs = when {
+            AppSettings.gamingMode.value -> GAMING_BACK_BUFFER_MS
+            DevicePerformance.isLowEnd -> LOW_END_BACK_BUFFER_MS
+            else -> BACK_BUFFER_MS
+        }
         return DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
@@ -8657,7 +8679,24 @@ class PlaybackService : MediaLibraryService() {
     }
 
 
+    private val gamingBackgroundListener: () -> Unit = {
+        if (AppSettings.gamingMode.value) {
+            scope.launch(Dispatchers.Main) {
+                cancelPrefetch()
+                if (crossfade?.isTransitioning() != true) {
+                    spare?.let { idleSpare ->
+                        runCatching {
+                            idleSpare.stop()
+                            idleSpare.clearMediaItems()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     override fun onDestroy() {
+        AppBackgroundState.removeBackgroundListener(gamingBackgroundListener)
         crossfade?.cancelAutoMixVisual()
         invalidateQueueUndo()
         queueUndoRestoreBatch = null
@@ -8812,10 +8851,19 @@ class PlaybackService : MediaLibraryService() {
         if (lyricsTickerJob?.isActive == true) return
         lyricsTickerJob = scope.launch(Dispatchers.Main) {
             while (isActive && AppSettings.syncedLyrics.value) {
-                updateLyricSubtitle()
-                // Throttle notification metadata IPC while in background so games
-                // aren't hit by 2Hz SystemUI notification re-layouts.
-                delay(if (AppBackgroundState.isInBackground) 2_500L else 500L)
+                val gamingBg = AppBackgroundState.isInBackground && AppSettings.gamingMode.value
+                if (!gamingBg) {
+                    updateLyricSubtitle()
+                }
+                // Pause/throttle notification metadata IPC while in background so games
+                // aren't hit by SystemUI notification re-layouts.
+                delay(
+                    when {
+                        gamingBg -> 4_000L
+                        AppBackgroundState.isInBackground -> 2_500L
+                        else -> 500L
+                    },
+                )
             }
         }
     }
@@ -10571,6 +10619,7 @@ class PlaybackService : MediaLibraryService() {
         /** How often played-seconds are sampled off the player. */
         const val PROGRESS_SAMPLE_MS = 5_000L
         const val BACKGROUND_PROGRESS_SAMPLE_MS = 12_000L
+        const val GAMING_PROGRESS_SAMPLE_MS = 20_000L
 
         /** How often [driveDirectWindow] checks whether the next track's window has opened. */
         const val DIRECT_WINDOW_STEP_MS = 500L
@@ -10620,6 +10669,9 @@ class PlaybackService : MediaLibraryService() {
         /** Compact 3 MB audio buffer on low-end phones (still ~2-3 min of audio) to leave RAM for games. */
         const val LOW_END_BUFFER_BYTES = 3 * 1024 * 1024
         const val LOW_END_BACK_BUFFER_MS = 15 * 1000
+        /** Ultra-compact 2 MB audio buffer for Gaming Mode (~1.5-2 min of audio, minimal RAM footprint). */
+        const val GAMING_BUFFER_BYTES = 2 * 1024 * 1024
+        const val GAMING_BACK_BUFFER_MS = 10 * 1000
 
         /**
          * A short nudge backwards, and no more: this shares the byte ceiling
