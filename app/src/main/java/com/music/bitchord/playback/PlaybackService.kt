@@ -8702,7 +8702,7 @@ class PlaybackService : MediaLibraryService() {
                     saveQueueSnapshotImmediately(it)
                     savePlaybackState(it)
                 }
-                ListeningStats.flush()
+                com.music.bitchord.data.stats.ListeningStats.flush()
                 eachPlayer {
                     runCatching {
                         it.stop()
