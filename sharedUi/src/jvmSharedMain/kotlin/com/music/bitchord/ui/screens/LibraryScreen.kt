@@ -320,8 +320,8 @@ private val LINK_ICON_GAP = 16.dp
  * that creates a playlist, and holding a card gets rename and delete on top of
  * the queue actions every other shelf's menu offers.
  */
-private val SPOTIFY_TILE_GRADIENT = listOf(Color(0xD91DB954), Color(0xAA0C6B37))
-private val AI_TILE_GRADIENT = listOf(Color(0xD96B5BFF), Color(0xBB2CC9E8))
+private val SPOTIFY_TILE_GLOW = Color(0xFF1ED760)
+private val AI_TILE_GLOW = Color(0xFFB8C7FF)
 private val EMPTY_PLAYLISTS_SHELF = HomeShelf(PLAYLISTS, emptyList())
 
 @Composable
@@ -350,7 +350,7 @@ private fun PlaylistShelf(
                     subtitle = stringResource(Res.string.import_spotify_subtitle),
                     onClick = onImportSpotifyPlaylist,
                     logo = Res.drawable.spotify_logo,
-                    accentGradient = SPOTIFY_TILE_GRADIENT,
+                    accentGlow = SPOTIFY_TILE_GLOW,
                 )
             }
             if (onImportAiPlaylist != null) {
@@ -359,7 +359,7 @@ private fun PlaylistShelf(
                     label = stringResource(Res.string.import_ai_playlist),
                     subtitle = stringResource(Res.string.import_ai_playlist_subtitle),
                     onClick = onImportAiPlaylist,
-                    accentGradient = AI_TILE_GRADIENT,
+                    accentGlow = AI_TILE_GLOW,
                 )
             }
         }

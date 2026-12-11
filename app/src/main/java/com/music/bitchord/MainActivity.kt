@@ -5330,89 +5330,57 @@ private fun BitChordApp(
             )
         }
 
-        AnimatedVisibility(
+        SpotifyImportAlert(
             visible = showSpotifyImportDialog,
-            enter = fadeIn(tween(210)) + scaleIn(
-                initialScale = 0.90f,
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ),
-            exit = fadeOut(tween(150)) + scaleOut(
-                targetScale = 0.93f,
-                animationSpec = tween(150),
-            ),
-            label = "spotifyImportDialog",
-        ) {
-            BackHandler { showSpotifyImportDialog = false }
-            SpotifyImportAlert(
-                hazeState = hazeState,
-                signedIn = signedIn,
-                onImported = { title, privacy, songs ->
-                    viewModel.createPlaylistWithVideoIds(
-                        title,
-                        privacy,
-                        songs.map { it.videoId },
-                        songs,
-                    ) { browseId, pTitle, savedLocally ->
-                        showQueueNotice(
-                            context.getString(
-                                if (savedLocally && signedIn) R.string.spotify_import_local_fallback
-                                else R.string.spotify_import_done,
-                                pTitle,
-                            ),
-                        )
-                        browseId?.let { id ->
-                            viewModel.openDetail(id, pTitle, "${songs.size} songs", songs.firstOrNull()?.thumbnailUrl)
-                        }
+            hazeState = hazeState,
+            signedIn = signedIn,
+            onImported = { title, privacy, songs ->
+                viewModel.createPlaylistWithVideoIds(
+                    title,
+                    privacy,
+                    songs.map { it.videoId },
+                    songs,
+                ) { browseId, pTitle, savedLocally ->
+                    showQueueNotice(
+                        context.getString(
+                            if (savedLocally && signedIn) R.string.spotify_import_local_fallback
+                            else R.string.spotify_import_done,
+                            pTitle,
+                        ),
+                    )
+                    browseId?.let { id ->
+                        viewModel.openDetail(id, pTitle, "${songs.size} songs", songs.firstOrNull()?.thumbnailUrl)
                     }
-                },
-                onDismiss = { showSpotifyImportDialog = false },
-            )
-        }
+                }
+            },
+            onDismiss = { showSpotifyImportDialog = false },
+        )
 
-        AnimatedVisibility(
+        AiPlaylistImportAlert(
             visible = showAiImportDialog,
-            enter = fadeIn(tween(210)) + scaleIn(
-                initialScale = 0.90f,
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ),
-            exit = fadeOut(tween(150)) + scaleOut(
-                targetScale = 0.93f,
-                animationSpec = tween(150),
-            ),
-            label = "aiImportDialog",
-        ) {
-            BackHandler { showAiImportDialog = false }
-            AiPlaylistImportAlert(
-                hazeState = hazeState,
-                signedIn = signedIn,
-                onImported = { title, privacy, songs ->
-                    viewModel.createPlaylistWithVideoIds(
-                        title,
-                        privacy,
-                        songs.map { it.videoId },
-                        songs,
-                    ) { browseId, pTitle, savedLocally ->
-                        showQueueNotice(
-                            context.getString(
-                                if (savedLocally && signedIn) R.string.spotify_import_local_fallback
-                                else R.string.spotify_import_done,
-                                pTitle,
-                            ),
-                        )
-                        browseId?.let { id ->
-                            viewModel.openDetail(id, pTitle, "${songs.size} songs", songs.firstOrNull()?.thumbnailUrl)
-                        }
+            hazeState = hazeState,
+            signedIn = signedIn,
+            onImported = { title, privacy, songs ->
+                viewModel.createPlaylistWithVideoIds(
+                    title,
+                    privacy,
+                    songs.map { it.videoId },
+                    songs,
+                ) { browseId, pTitle, savedLocally ->
+                    showQueueNotice(
+                        context.getString(
+                            if (savedLocally && signedIn) R.string.spotify_import_local_fallback
+                            else R.string.spotify_import_done,
+                            pTitle,
+                        ),
+                    )
+                    browseId?.let { id ->
+                        viewModel.openDetail(id, pTitle, "${songs.size} songs", songs.firstOrNull()?.thumbnailUrl)
                     }
-                },
-                onDismiss = { showAiImportDialog = false },
-            )
-        }
+                }
+            },
+            onDismiss = { showAiImportDialog = false },
+        )
 
         // ---- Album / playlist actions ----
         // Opened by holding a card on any tab, or from the release page's own

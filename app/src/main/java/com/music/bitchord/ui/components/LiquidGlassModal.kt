@@ -1,31 +1,44 @@
 package com.music.bitchord.ui.components
 
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,219 +53,332 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.spotify.SpotifyImportTrack
+import com.music.bitchord.ui.haptics.Haptic
+import com.music.bitchord.ui.haptics.rememberHaptics
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
+import kotlinx.coroutines.launch
 
-private val MODAL_SHAPE = RoundedCornerShape(30.dp)
+private val SHEET_SHAPE = RoundedCornerShape(34.dp).continuous()
+private val WELL_SHAPE = RoundedCornerShape(20.dp).continuous()
 private val PILL_SHAPE = RoundedCornerShape(percent = 50)
-private val WELL_SHAPE = RoundedCornerShape(16.dp)
 
 /**
- * Full Liquid Glass modal container matching melali.fm's floating glass bars.
- * Uses [Modifier.liquidGlass] when enabled & supported, gracefully falling back
- * to optimized Haze frost + directional glass rim border otherwise.
+ * Detached floating Apple iOS 26 Liquid Glass sheet with:
+ * - Zero-skip 2-frame pre-warm (`withFrameNanos`) so GPU shader & layout settle before spring t=0
+ * - Pure `graphicsLayer` GPU transforms (zero recomposition per animation frame)
+ * - Authentic `Modifier.liquidGlass(SHEET_SHAPE)` live backdrop refraction & specular Fresnel rim
+ * - Interactive vertical drag-to-dismiss with elastic upward rubber-banding & velocity fling
  */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
-internal fun LiquidGlassModalScaffold(
+internal fun LiquidGlassSheetHost(
+    visible: Boolean,
     hazeState: HazeState,
-    accentColor: Color,
+    accentGlow: Color = Color.White,
     dismissEnabled: Boolean = true,
     onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.(dragModifier: Modifier) -> Unit,
 ) {
+    var mounted by remember { mutableStateOf(false) }
+    if (visible && !mounted) mounted = true
+    if (!mounted) return
+
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+
+    val appReduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val systemAnimOff = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+    val reduceMotion = appReduceAnimation || systemAnimOff
+
+    val progress = remember { Animatable(0f) }
+    val dragOffsetPx = remember { Animatable(0f) }
+    val dismissThresholdPx = with(density) { 104.dp.toPx() }
+    val entrySlidePx = with(density) { 140.dp.toPx() }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            dragOffsetPx.snapTo(0f)
+            haptics.play(Haptic.Expand)
+            if (progress.value == 0f) {
+                // Wait two frames while invisible so layout & Liquid Glass RenderNode warm up
+                // before the spring clock starts — eliminates the opening frame jump completely.
+                withFrameNanos { }
+                withFrameNanos { }
+            }
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = if (reduceMotion) {
+                    tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                } else {
+                    spring(
+                        dampingRatio = 0.85f,
+                        stiffness = 340f,
+                    )
+                },
+            )
+        } else {
+            progress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = if (reduceMotion) 120 else 230,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+            dragOffsetPx.snapTo(0f)
+            mounted = false
+        }
+    }
+
+    BackHandler(enabled = visible && dismissEnabled) {
+        onDismiss()
+    }
+
     val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
 
+    // Authentic Liquid Glass opacity (close to GlassNavBar's 0.40f so live refracted colors shine through!)
     val glassSurfaceTint = remember(isLight) {
-        if (isLight) Color(0xFFF6F8FC).copy(alpha = 0.62f)
-        else Color(0xFF14161D).copy(alpha = 0.64f)
+        if (isLight) Color(0xFFFAFAFC).copy(alpha = 0.56f)
+        else Color(0xFF121316).copy(alpha = 0.46f)
     }
-    val rimBrush = remember(isLight, accentColor) {
+    val fallbackRimBrush = remember(isLight) {
         Brush.linearGradient(
-            colors = if (isLight) {
-                listOf(
-                    Color.White.copy(alpha = 0.85f),
-                    accentColor.copy(alpha = 0.25f),
-                    Color.White.copy(alpha = 0.45f),
-                )
+            if (isLight) {
+                listOf(Color.White.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.08f))
             } else {
-                listOf(
-                    Color.White.copy(alpha = 0.30f),
-                    accentColor.copy(alpha = 0.22f),
-                    Color.White.copy(alpha = 0.08f),
-                )
+                listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f))
             },
         )
     }
-    val ambientGlowBrush = remember(accentColor) {
+    val topGlowBrush = remember(accentGlow, isLight) {
         Brush.verticalGradient(
-            colors = listOf(
-                accentColor.copy(alpha = 0.16f),
+            listOf(
+                accentGlow.copy(alpha = if (isLight) 0.07f else 0.09f),
                 Color.Transparent,
             ),
         )
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.46f))
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = { if (dismissEnabled) onDismiss() },
-            )
-            .imePadding()
-            .padding(horizontal = 18.dp, vertical = 24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+    val dragModifier = Modifier.draggable(
+        enabled = dismissEnabled && visible,
+        orientation = Orientation.Vertical,
+        state = rememberDraggableState { delta ->
+            scope.launch {
+                val current = dragOffsetPx.value
+                val next = if (current + delta < 0f) {
+                    // Elastic rubber-band resistance when pulling upward
+                    (current + delta * 0.16f).coerceAtLeast(-38f)
+                } else {
+                    current + delta
+                }
+                dragOffsetPx.snapTo(next)
+            }
+        },
+        onDragStopped = { velocity ->
+            scope.launch {
+                if (dragOffsetPx.value > dismissThresholdPx || velocity > 950f) {
+                    haptics.play(Haptic.Tap)
+                    onDismiss()
+                } else {
+                    dragOffsetPx.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = 0.78f,
+                            stiffness = 460f,
+                        ),
+                    )
+                }
+            }
+        },
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Independent scrim: fades cleanly with progress & drag, NEVER scales!
         Box(
             modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val dragFade = (1f - (dragOffsetPx.value / (dismissThresholdPx * 2.8f)).coerceIn(0f, 0.7f))
+                    alpha = (progress.value * dragFade).coerceIn(0f, 1f)
+                }
+                .background(Color.Black.copy(alpha = if (isLight) 0.22f else 0.38f))
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                    enabled = visible && dismissEnabled,
+                    onClick = onDismiss,
+                ),
+        )
+
+        // Detached Floating Liquid Glass Bottom Sheet
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 10.dp, vertical = 10.dp)
                 .fillMaxWidth()
-                .widthIn(max = 410.dp)
+                .widthIn(max = 440.dp)
+                .graphicsLayer {
+                    val p = progress.value
+                    val dy = dragOffsetPx.value
+                    alpha = (p * 2.2f).coerceIn(0f, 1f)
+                    if (!reduceMotion) {
+                        translationY = lerp(entrySlidePx, 0f, p) + dy
+                        val dragScale = 1f - (dy / 3200f).coerceIn(0f, 0.045f)
+                        val s = lerp(0.93f, 1f, p) * dragScale
+                        scaleX = s
+                        scaleY = s
+                        transformOrigin = TransformOrigin(0.5f, 0.90f)
+                    } else {
+                        translationY = dy
+                    }
+                }
                 .then(
                     when {
                         useLiquidGlass && !reduceDynamicBlur ->
-                            Modifier.liquidGlass(shape = MODAL_SHAPE, surfaceTint = glassSurfaceTint)
+                            Modifier.liquidGlass(shape = SHEET_SHAPE, surfaceTint = glassSurfaceTint)
                         !reduceDynamicBlur ->
                             Modifier
-                                .clip(MODAL_SHAPE)
+                                .clip(SHEET_SHAPE)
                                 .optimizedHazeEffect(
                                     state = hazeState,
                                     style = menuFrost(
-                                        fill = if (isLight) Color(0xFFF4F6FA) else Color(0xFF161820),
-                                        alpha = 0.82f,
+                                        fill = if (isLight) Color(0xFFF6F6F8) else Color(0xFF18191D),
+                                        alpha = 0.78f,
                                     ),
                                 )
+                                .border(0.75.dp, fallbackRimBrush, SHEET_SHAPE)
                         else ->
                             Modifier
-                                .clip(MODAL_SHAPE)
+                                .clip(SHEET_SHAPE)
                                 .background(MaterialTheme.colorScheme.surface)
+                                .border(0.75.dp, fallbackRimBrush, SHEET_SHAPE)
                     },
                 )
-                .border(width = 1.dp, brush = rimBrush, shape = MODAL_SHAPE)
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
                     onClick = {},
                 ),
         ) {
-            // Subtle top ambient color sheen inside the glass slab
+            // Subtle ambient top glass sheen
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(110.dp)
-                    .clip(MODAL_SHAPE)
-                    .background(ambientGlowBrush),
+                    .height(92.dp)
+                    .clip(SHEET_SHAPE)
+                    .background(topGlowBrush),
             )
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 600.dp)
+                    .heightIn(max = 620.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-                content = content,
-            )
-
-            // Floating glass close button
-            val closeInteraction = remember { MutableInteractionSource() }
-            val closePressed by closeInteraction.collectIsPressedAsState()
-            val closeScale by animateFloatAsState(
-                targetValue = if (closePressed) 0.86f else 1f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                label = "closeScale",
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 14.dp, end = 14.dp)
-                    .size(32.dp)
-                    .scale(closeScale)
-                    .clip(CircleShape)
-                    .background(
-                        if (isLight) Color.Black.copy(alpha = 0.08f)
-                        else Color.White.copy(alpha = 0.11f),
-                    )
-                    .border(
-                        width = 0.6.dp,
-                        color = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.16f),
-                        shape = CircleShape,
-                    )
-                    .clickable(
-                        enabled = dismissEnabled,
-                        interactionSource = closeInteraction,
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
-                contentAlignment = Alignment.Center,
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 10.dp, bottom = 20.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (dismissEnabled) 0.85f else 0.35f),
-                    modifier = Modifier.size(17.dp),
-                )
+                // Interactive drag-handle pill
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(dragModifier)
+                        .padding(bottom = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(38.dp)
+                            .height(4.5.dp)
+                            .clip(PILL_SHAPE)
+                            .background(
+                                if (isLight) Color.Black.copy(alpha = 0.18f)
+                                else Color.White.copy(alpha = 0.28f),
+                            ),
+                    )
+                }
+
+                content(dragModifier)
             }
         }
     }
 }
 
 @Composable
-internal fun GlassModalHeader(
+internal fun GlassSheetHeader(
     title: String,
     subtitle: String,
-    badgeGradient: List<Color>,
-    badgeContent: @Composable () -> Unit,
+    dismissEnabled: Boolean,
+    onDismiss: () -> Unit,
+    dragModifier: Modifier = Modifier,
+    leadingBadge: (@Composable () -> Unit)? = null,
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val haptics = rememberHaptics()
+    val closeInteraction = remember { MutableInteractionSource() }
+    val closePressed by closeInteraction.collectIsPressedAsState()
+    val closeScale by animateFloatAsState(
+        targetValue = if (closePressed) 0.84f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "sheetCloseScale",
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(end = 36.dp),
+            .then(dragModifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(Brush.linearGradient(badgeGradient))
-                .border(
-                    width = 0.9.dp,
-                    color = Color.White.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(15.dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            badgeContent()
+        if (leadingBadge != null) {
+            leadingBadge()
+            Spacer(Modifier.width(12.dp))
         }
-        Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 18.sp,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.2).sp,
+                    letterSpacing = (-0.4).sp,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -262,57 +388,96 @@ internal fun GlassModalHeader(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.5.sp,
-                    lineHeight = 16.5.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .scale(closeScale)
+                .clip(CircleShape)
+                .background(if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f))
+                .liquidGlassRim(CircleShape)
+                .border(
+                    width = 0.6.dp,
+                    color = if (isLight) Color.Black.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.16f),
+                    shape = CircleShape,
+                )
+                .clickable(
+                    enabled = dismissEnabled,
+                    interactionSource = closeInteraction,
+                    indication = null,
+                    onClick = {
+                        haptics.play(Haptic.Tap)
+                        onDismiss()
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (dismissEnabled) 0.85f else 0.30f),
+                modifier = Modifier.size(18.dp),
             )
         }
     }
 }
 
 @Composable
-internal fun GlassActionChip(
+internal fun GlassPillChip(
     label: String,
     icon: ImageVector? = null,
-    highlighted: Boolean = false,
-    accentColor: Color = MaterialTheme.colorScheme.primary,
+    selected: Boolean = false,
+    tintOverride: Color? = null,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
+        targetValue = if (pressed) 0.93f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "chipScale",
+        label = "glassPillScale",
     )
+
     val bgColor by animateColorAsState(
         targetValue = when {
-            highlighted -> accentColor.copy(alpha = if (isLight) 0.16f else 0.24f)
+            tintOverride != null -> tintOverride.copy(alpha = if (isLight) 0.16f else 0.22f)
+            selected -> if (isLight) Color(0xFF141416) else Color.White
             isLight -> Color.Black.copy(alpha = 0.06f)
-            else -> Color.White.copy(alpha = 0.09f)
+            else -> Color.White.copy(alpha = 0.10f)
         },
-        animationSpec = tween(180),
-        label = "chipBg",
+        animationSpec = tween(200),
+        label = "glassPillBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            tintOverride != null -> tintOverride
+            selected -> if (isLight) Color.White else Color(0xFF0C0C0E)
+            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+        },
+        animationSpec = tween(200),
+        label = "glassPillFg",
     )
     val borderColor by animateColorAsState(
         targetValue = when {
-            highlighted -> accentColor.copy(alpha = 0.55f)
+            tintOverride != null -> tintOverride.copy(alpha = 0.45f)
+            selected -> Color.Transparent
             isLight -> Color.Black.copy(alpha = 0.08f)
-            else -> Color.White.copy(alpha = 0.14f)
+            else -> Color.White.copy(alpha = 0.15f)
         },
-        animationSpec = tween(180),
-        label = "chipBorder",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (highlighted) accentColor else MaterialTheme.colorScheme.onSurface,
-        animationSpec = tween(180),
-        label = "chipContent",
+        animationSpec = tween(200),
+        label = "glassPillBorder",
     )
 
     Row(
@@ -320,14 +485,17 @@ internal fun GlassActionChip(
             .scale(scale)
             .clip(PILL_SHAPE)
             .background(bgColor)
-            .border(width = 0.8.dp, color = borderColor, shape = PILL_SHAPE)
+            .border(0.7.dp, borderColor, PILL_SHAPE)
             .clickable(
                 enabled = enabled,
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick,
+                onClick = {
+                    haptics.play(Haptic.Select)
+                    onClick()
+                },
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 13.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -339,7 +507,7 @@ internal fun GlassActionChip(
                 modifier = Modifier.size(15.dp),
             )
             if (label.isNotEmpty()) {
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(6.dp))
             }
         }
         if (label.isNotEmpty()) {
@@ -347,7 +515,8 @@ internal fun GlassActionChip(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
+                    fontSize = 12.5.sp,
+                    letterSpacing = (-0.1).sp,
                 ),
                 color = contentColor,
                 maxLines = 1,
@@ -357,166 +526,226 @@ internal fun GlassActionChip(
     }
 }
 
+/**
+ * Authentic iOS sliding-thumb glass segmented control for playlist privacy.
+ */
 @Composable
-internal fun GlassPrivacySelector(
+internal fun GlassSlidingPrivacyControl(
     selectedPrivacy: PlaylistPrivacy,
-    accentColor: Color,
     enabled: Boolean,
     label: String,
     onSelect: (PlaylistPrivacy) -> Unit,
 ) {
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val haptics = rememberHaptics()
+    val entries = PlaylistPrivacy.entries
+    val selectedIndex = entries.indexOf(selectedPrivacy).coerceAtLeast(0)
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 7.dp),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+            ),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
+            modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
         )
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(40.dp)
                 .clip(PILL_SHAPE)
-                .background(if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.07f))
+                .background(if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.08f))
                 .border(
-                    width = 0.7.dp,
+                    width = 0.65.dp,
                     color = if (isLight) Color.Black.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.12f),
                     shape = PILL_SHAPE,
                 )
                 .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            PlaylistPrivacy.entries.forEach { option ->
-                val selected = option == selectedPrivacy
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) accentColor else Color.Transparent,
-                    animationSpec = tween(200),
-                    label = "privacyBg",
-                )
-                val pillText by animateColorAsState(
-                    targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = tween(200),
-                    label = "privacyText",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(PILL_SHAPE)
-                        .background(pillBg)
-                        .clickable(enabled = enabled) { onSelect(option) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = option.label,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
-                        color = pillText,
+            val segmentWidth = maxWidth / entries.size
+            val thumbOffset by animateDpAsState(
+                targetValue = segmentWidth * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = 0.80f,
+                    stiffness = 440f,
+                ),
+                label = "privacyThumbOffset",
+            )
+
+            // Smoothly gliding glass capsule thumb
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .clip(PILL_SHAPE)
+                    .background(if (isLight) Color.White else Color.White.copy(alpha = 0.18f))
+                    .border(
+                        width = 0.7.dp,
+                        color = if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.22f),
+                        shape = PILL_SHAPE,
+                    ),
+            )
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                entries.forEach { option ->
+                    val selected = option == selectedPrivacy
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f)
+                        },
+                        animationSpec = tween(180),
+                        label = "segTextColor",
                     )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(PILL_SHAPE)
+                            .clickable(
+                                enabled = enabled,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    if (!selected) {
+                                        haptics.play(Haptic.Select)
+                                        onSelect(option)
+                                    }
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = option.label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = textColor,
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+/**
+ * Refined Apple-style animated progress view shown while matching tracks on YouTube Music.
+ */
 @Composable
-internal fun GlassMatchingProgressCard(
+internal fun GlassMatchingProgressView(
     statusText: String,
     doneCount: Int,
     totalCount: Int,
     accentColor: Color,
 ) {
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val rawProgress = if (totalCount > 0) (doneCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
-    val animatedProgress by animateFloatAsState(
-        targetValue = rawProgress,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-        label = "matchProgress",
+    val targetFraction = if (totalCount > 0) (doneCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
+    val animatedFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+        label = "glassMatchProgress",
     )
-    val pulseTransition = rememberInfiniteTransition(label = "glassPulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
+    val infinite = rememberInfiniteTransition(label = "ringOrbit")
+    val orbitDeg by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(850, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
         ),
-        label = "pulseAlpha",
+        label = "orbitDeg",
     )
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(WELL_SHAPE)
-            .background(if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f))
+            .background(if (isLight) Color.Black.copy(alpha = 0.045f) else Color.White.copy(alpha = 0.07f))
             .border(
-                width = 0.8.dp,
-                color = accentColor.copy(alpha = 0.35f),
+                width = 0.7.dp,
+                color = if (isLight) Color.Black.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.14f),
                 shape = WELL_SHAPE,
             )
-            .padding(16.dp),
+            .padding(horizontal = 20.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Box(
+            modifier = Modifier.size(64.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = pulseAlpha)),
+            val trackColor = if (isLight) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.12f)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeWidth = 5.dp.toPx()
+                drawArc(
+                    color = trackColor,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                if (totalCount > 0) {
+                    drawArc(
+                        color = accentColor,
+                        startAngle = -90f,
+                        sweepAngle = (animatedFraction * 360f).coerceAtLeast(18f),
+                        useCenter = false,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                    )
+                } else {
+                    drawArc(
+                        color = accentColor,
+                        startAngle = orbitDeg,
+                        sweepAngle = 110f,
+                        useCenter = false,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                    )
+                }
             }
-            if (totalCount > 0) {
-                Text(
-                    text = "${(animatedProgress * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                    ),
-                    color = accentColor,
-                )
-            }
+            Text(
+                text = if (totalCount > 0) "${(animatedFraction * 100).toInt()}%" else "•••",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         Spacer(Modifier.height(12.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(7.dp)
+                .height(5.dp)
                 .clip(PILL_SHAPE)
-                .background(if (isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.12f)),
+                .background(if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f)),
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(if (totalCount > 0) animatedProgress.coerceAtLeast(0.06f) else 0.32f * pulseAlpha + 0.18f)
-                    .height(7.dp)
+                    .fillMaxWidth(if (totalCount > 0) animatedFraction.coerceAtLeast(0.04f) else 0.35f)
+                    .height(5.dp)
                     .clip(PILL_SHAPE)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(accentColor.copy(alpha = 0.78f), accentColor),
-                        ),
-                    ),
+                    .background(accentColor),
             )
         }
     }
 }
 
 @Composable
-internal fun GlassUnmatchedList(
+internal fun GlassUnmatchedSection(
     headerText: String,
     tracks: List<SpotifyImportTrack>,
 ) {
@@ -525,11 +754,11 @@ internal fun GlassUnmatchedList(
         Text(
             text = headerText,
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 13.sp,
+                fontSize = 13.5.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
             ),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
         )
         Spacer(Modifier.height(10.dp))
         Column(
@@ -537,21 +766,21 @@ internal fun GlassUnmatchedList(
                 .fillMaxWidth()
                 .heightIn(max = 220.dp)
                 .clip(WELL_SHAPE)
-                .background(if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f))
+                .background(if (isLight) Color.Black.copy(alpha = 0.045f) else Color.White.copy(alpha = 0.07f))
                 .border(
-                    width = 0.7.dp,
-                    color = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f),
+                    width = 0.65.dp,
+                    color = if (isLight) Color.Black.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.12f),
                     shape = WELL_SHAPE,
                 )
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             tracks.forEach { track ->
                 Text(
-                    text = if (track.artist.isBlank()) track.title else "${track.title} · ${track.artist}",
+                    text = if (track.artist.isBlank()) track.title else "${track.title} — ${track.artist}",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -560,68 +789,70 @@ internal fun GlassUnmatchedList(
     }
 }
 
+/**
+ * High-contrast Apple-native primary pill CTA matching melali.fm's signature aesthetic.
+ */
 @Composable
-internal fun GlassPrimaryButton(
+internal fun GlassPrimaryPillButton(
     label: String,
-    accentGradient: List<Color>,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.965f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "primaryBtnScale",
+        label = "ctaScale",
     )
     val bgAlpha by animateFloatAsState(
-        targetValue = if (enabled) 1f else 0.36f,
-        animationSpec = tween(180),
-        label = "primaryBtnAlpha",
+        targetValue = if (enabled) 1f else 0.24f,
+        animationSpec = tween(200),
+        label = "ctaAlpha",
     )
+    val baseFill = if (isLight) Color(0xFF101013) else Color.White
+    val textFill = if (isLight) Color.White else Color(0xFF0A0A0D)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
             .clip(PILL_SHAPE)
-            .background(
-                Brush.horizontalGradient(accentGradient.map { it.copy(alpha = bgAlpha) }),
-            )
-            .border(
-                width = 0.9.dp,
-                color = Color.White.copy(alpha = if (enabled) 0.34f else 0.10f),
-                shape = PILL_SHAPE,
-            )
+            .background(baseFill.copy(alpha = bgAlpha))
             .clickable(
                 enabled = enabled,
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick,
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    onClick()
+                },
             )
-            .padding(vertical = 13.5.dp),
+            .padding(vertical = 14.5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 15.sp,
+                fontSize = 15.5.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.1.sp,
+                letterSpacing = (-0.2).sp,
             ),
-            color = Color.White.copy(alpha = if (enabled) 1f else 0.65f),
+            color = textFill.copy(alpha = if (enabled) 1f else 0.55f),
         )
     }
 }
 
 @Composable
-internal fun glassWellBackground(): Color {
+internal fun glassWellFill(): Color {
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    return if (isLight) Color.Black.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.075f)
+    return if (isLight) Color.Black.copy(alpha = 0.048f) else Color.White.copy(alpha = 0.075f)
 }
 
 @Composable
-internal fun glassWellBorder(): Color {
+internal fun glassWellStroke(): Color {
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    return if (isLight) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.14f)
+    return if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.13f)
 }

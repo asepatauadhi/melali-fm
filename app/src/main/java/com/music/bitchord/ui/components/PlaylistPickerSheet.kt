@@ -1,6 +1,15 @@
 package com.music.bitchord.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -162,21 +171,31 @@ fun PlaylistPickerSheet(
             if (creating && !startCreating) creating = false else closeAfter {}
         }
 
-        Column(
-            Modifier
+        AnimatedContent(
+            targetState = creating,
+            transitionSpec = {
+                if (targetState) {
+                    (slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = 400f)) { it / 4 } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(150)))
+                } else {
+                    (slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = 400f)) { -it / 4 } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(180)) { it / 6 } + fadeOut(tween(150)))
+                }
+            },
+            modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-        ) {
-            if (creating) {
-                NewPlaylistForm(
-                    // Nowhere to go back to when the sheet opened straight onto
-                    // the form, so that bar closes it instead.
-                    onBack = if (startCreating) null else ({ creating = false }),
-                    onClose = { closeAfter {} },
-                    onCreate = { name, privacy -> closeAfter { onCreate(name, privacy) } },
-                    offline = offline,
-                )
-            } else {
+            label = "playlistPickerPanel",
+        ) { isCreating ->
+            Column(Modifier.fillMaxSize()) {
+                if (isCreating) {
+                    NewPlaylistForm(
+                        onBack = if (startCreating) null else ({ creating = false }),
+                        onClose = { closeAfter {} },
+                        onCreate = { name, privacy -> closeAfter { onCreate(name, privacy) } },
+                        offline = offline,
+                    )
+                } else {
                 SheetTopBar(
                     leadingIcon = SfIcons.Close,
                     leadingDescription = stringResource(R.string.close),
@@ -251,7 +270,7 @@ fun PlaylistPickerSheet(
                             modifier = Modifier.weight(1f),
                             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
                         ) {
-                            items(shown, key = { it.playlistId }) { playlist ->
+                            items(shown, key = { it.playlistId }, contentType = { "playlist_row" }) { playlist ->
                                 val ticked = playlist.playlistId in selected
                                 PlaylistRow(
                                     playlist = playlist,
@@ -264,6 +283,7 @@ fun PlaylistPickerSheet(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -516,21 +536,13 @@ private fun NewPlaylistForm(
 
         // A playlist on the device is seen by whoever holds the device.
         if (!offline) {
-            SheetHeading(stringResource(R.string.who_can_see_it).uppercase(Locale.getDefault()))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PlaylistPrivacy.entries.forEach { option ->
-                    PrivacyPill(
-                        icon = option.icon,
-                        label = option.label,
-                        selected = option == privacy,
-                        onClick = { privacy = option },
-                    )
-                }
+            Box(modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp)) {
+                GlassSlidingPrivacyControl(
+                    selectedPrivacy = privacy,
+                    enabled = true,
+                    label = stringResource(R.string.who_can_see_it),
+                    onSelect = { privacy = it },
+                )
             }
         }
 

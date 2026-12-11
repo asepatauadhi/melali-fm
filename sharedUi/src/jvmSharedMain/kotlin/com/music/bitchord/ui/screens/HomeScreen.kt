@@ -868,27 +868,34 @@ internal fun NewShelfCard(
     modifier: Modifier = Modifier.width(SHELF_CARD_WIDTH),
     /** A full-colour mark drawn in place of [icon], for a card that stands for a brand. */
     logo: DrawableResource? = null,
-    /** Optional glass gradient tint behind the card tile for visual distinction. */
-    accentGradient: List<Color>? = null,
+    /** Subtle ambient whisper glow color inside the smoked glass tile. */
+    accentGlow: Color? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
+        targetValue = if (pressed) 0.94f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "newShelfCardScale",
     )
-    val cardShape = remember { RoundedCornerShape(14.dp) }
-    val bgBrush = remember(accentGradient) {
-        accentGradient?.let { Brush.linearGradient(it) }
+    val cardShape = remember { RoundedCornerShape(16.dp) }
+    val surfaceColor = MaterialTheme.colorScheme.surfaceVariant
+    val glowBrush = remember(accentGlow, surfaceColor) {
+        val glow = accentGlow ?: Color.White
+        Brush.radialGradient(
+            colors = listOf(
+                glow.copy(alpha = if (accentGlow != null) 0.22f else 0.08f),
+                Color.Transparent,
+            ),
+        )
     }
-    val rimBrush = remember(accentGradient) {
-        val accent = accentGradient?.firstOrNull() ?: Color.White
+    val rimBrush = remember(accentGlow) {
+        val accent = accentGlow ?: Color.White
         Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = 0.28f),
-                accent.copy(alpha = 0.30f),
-                Color.White.copy(alpha = 0.08f),
+                Color.White.copy(alpha = 0.24f),
+                accent.copy(alpha = if (accentGlow != null) 0.22f else 0.08f),
+                Color.White.copy(alpha = 0.05f),
             ),
         )
     }
@@ -903,30 +910,23 @@ internal fun NewShelfCard(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(cardShape)
-                .then(
-                    if (bgBrush != null) {
-                        Modifier
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .background(bgBrush)
-                    } else {
-                        Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
-                    },
-                )
-                .border(width = 0.85.dp, brush = rimBrush, shape = cardShape),
+                .background(surfaceColor)
+                .background(glowBrush)
+                .border(width = 0.75.dp, brush = rimBrush, shape = cardShape),
             contentAlignment = Alignment.Center,
         ) {
             if (logo != null) {
                 Icon(
                     painter = painterResource(logo),
                     contentDescription = null,
-                    tint = if (accentGradient != null) Color.White else MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(44.dp),
+                    tint = accentGlow ?: MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(42.dp),
                 )
             } else {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (accentGradient != null) Color.White else MaterialTheme.colorScheme.primary,
+                    tint = accentGlow ?: MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.size(34.dp),
                 )
             }
