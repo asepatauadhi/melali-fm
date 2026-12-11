@@ -1590,6 +1590,17 @@
     <string name="replay_year_summary_minutes">Menit didengarkan</string>
     <string name="replay_year_mute">Bisukan cerita</string>
     <string name="replay_year_unmute">Bunyikan cerita</string>
+    <string name="ai_import_title">Impor Playlist AI</string>
+    <string name="ai_import_description">Tempel daftar lagu yang dibuat oleh ChatGPT, Gemini, atau AI chatbot lainnya.</string>
+    <string name="ai_import_copy_prompt">Salin Prompt AI</string>
+    <string name="ai_import_prompt_copied">Prompt Disalin!</string>
+    <string name="ai_import_paste">Tempel</string>
+    <string name="ai_import_name_hint">Nama playlist (otomatis terisi jika ada)</string>
+    <string name="ai_import_text_hint">Playlist: Santai Malam\n1. Blinding Lights - The Weeknd\n2. Nightcall - Kavinsky</string>
+    <string name="ai_import_default_name">Playlist AI</string>
+    <string name="ai_import_detected_count">✓ Terdeteksi %1$d lagu siap diimpor</string>
+    <string name="ai_import_empty">Belum ada lagu terdeteksi. Gunakan format: Judul Lagu - Artis</string>
+    <string name="ai_import_guide">1. Ketuk "Salin Prompt AI" lalu kirim ke ChatGPT / Gemini / Claude.\n2. Ganti tema/mood sesuai keinginanmu.\n3. Salin jawaban AI, ketuk "Tempel" di sini, lalu tekan Impor!</string>
     <string name="imma_sleep_yo_subtitle">Jaga HP tetap dingin &amp; hemat RAM saat layar mati, lalu tutup paksa aplikasi otomatis saat Sleep Timer habis</string>
     <string name="sleep_timer_stops_at">Berhenti pukul %1$s</string>
     <string name="gaming_mode">Gaming Mode</string>
