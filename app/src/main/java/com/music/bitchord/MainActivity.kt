@@ -21,6 +21,10 @@ import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -5326,7 +5330,21 @@ private fun BitChordApp(
             )
         }
 
-        if (showSpotifyImportDialog) {
+        AnimatedVisibility(
+            visible = showSpotifyImportDialog,
+            enter = fadeIn(tween(210)) + scaleIn(
+                initialScale = 0.90f,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+            exit = fadeOut(tween(150)) + scaleOut(
+                targetScale = 0.93f,
+                animationSpec = tween(150),
+            ),
+            label = "spotifyImportDialog",
+        ) {
             BackHandler { showSpotifyImportDialog = false }
             SpotifyImportAlert(
                 hazeState = hazeState,
@@ -5354,7 +5372,21 @@ private fun BitChordApp(
             )
         }
 
-        if (showAiImportDialog) {
+        AnimatedVisibility(
+            visible = showAiImportDialog,
+            enter = fadeIn(tween(210)) + scaleIn(
+                initialScale = 0.90f,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+            exit = fadeOut(tween(150)) + scaleOut(
+                targetScale = 0.93f,
+                animationSpec = tween(150),
+            ),
+            label = "aiImportDialog",
+        ) {
             BackHandler { showAiImportDialog = false }
             AiPlaylistImportAlert(
                 hazeState = hazeState,

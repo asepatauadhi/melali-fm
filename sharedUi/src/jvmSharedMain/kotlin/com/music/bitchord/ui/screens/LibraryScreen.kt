@@ -161,19 +161,18 @@ fun LibraryScreen(
                 }
             }
             if (!signedIn) {
-                item(key = "shelf:$PLAYLISTS") {
-                    val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
+                item(key = "shelf:$PLAYLISTS", contentType = "playlist_shelf") {
                     PlaylistShelf(
-                        shelf = emptyPlaylists,
+                        shelf = EMPTY_PLAYLISTS_SHELF,
                         onItemClick = onShelfItemClick,
                         onItemLongPress = onShelfItemLongPress,
                         onNewPlaylist = onNewPlaylist,
                         onImportSpotifyPlaylist = onImportSpotifyPlaylist,
                         onImportAiPlaylist = onImportAiPlaylist,
-                        onShowAll = { onShowAll(emptyPlaylists) },
+                        onShowAll = { onShowAll(EMPTY_PLAYLISTS_SHELF) },
                     )
                 }
-                item {
+                item(contentType = "message") {
                     MessageState(
                         message = stringResource(Res.string.library_sign_in_description),
                         actionLabel = stringResource(Res.string.sign_in),
@@ -185,44 +184,41 @@ fun LibraryScreen(
             when (state) {
                 is UiState.Loading -> librarySkeleton()
                 is UiState.Error -> {
-                    item(key = "shelf:$PLAYLISTS") {
-                        val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
+                    item(key = "shelf:$PLAYLISTS", contentType = "playlist_shelf") {
                         PlaylistShelf(
-                            shelf = emptyPlaylists,
+                            shelf = EMPTY_PLAYLISTS_SHELF,
                             onItemClick = onShelfItemClick,
                             onItemLongPress = onShelfItemLongPress,
                             onNewPlaylist = onNewPlaylist,
                             onImportSpotifyPlaylist = onImportSpotifyPlaylist,
                             onImportAiPlaylist = onImportAiPlaylist,
-                            onShowAll = { onShowAll(emptyPlaylists) },
+                            onShowAll = { onShowAll(EMPTY_PLAYLISTS_SHELF) },
                         )
                     }
-                    item {
+                    item(contentType = "message") {
                         MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                     }
                 }
                 is UiState.Success -> {
-                    // A fresh account has no Playlists shelf at all, and that
-                    // is exactly the account most in need of the button that
-                    // makes one — so the row is drawn either way, empty but
-                    // for the tile that creates the first playlist.
                     val shelves = state.data.shelves
                     if (shelves.none { it.title == PLAYLISTS }) {
-                        item(key = "shelf:$PLAYLISTS") {
-                            val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
+                        item(key = "shelf:$PLAYLISTS", contentType = "playlist_shelf") {
                             PlaylistShelf(
-                                shelf = emptyPlaylists,
+                                shelf = EMPTY_PLAYLISTS_SHELF,
                                 onItemClick = onShelfItemClick,
                                 onItemLongPress = onShelfItemLongPress,
                                 onNewPlaylist = onNewPlaylist,
                                 onImportSpotifyPlaylist = onImportSpotifyPlaylist,
-                        onImportAiPlaylist = onImportAiPlaylist,
-                                onShowAll = { onShowAll(emptyPlaylists) },
+                                onImportAiPlaylist = onImportAiPlaylist,
+                                onShowAll = { onShowAll(EMPTY_PLAYLISTS_SHELF) },
                             )
                         }
                     }
                     shelves.forEach { shelf ->
-                        item(key = "shelf:${shelf.title}") {
+                        item(
+                            key = "shelf:${shelf.title}",
+                            contentType = if (shelf.title == PLAYLISTS) "playlist_shelf" else "grid_shelf",
+                        ) {
                             if (shelf.title == PLAYLISTS) {
                                 val pinnedFirst = shelf.pinnedFirst(pinnedPlaylists)
                                 PlaylistShelf(
@@ -324,6 +320,10 @@ private val LINK_ICON_GAP = 16.dp
  * that creates a playlist, and holding a card gets rename and delete on top of
  * the queue actions every other shelf's menu offers.
  */
+private val SPOTIFY_TILE_GRADIENT = listOf(Color(0xD91DB954), Color(0xAA0C6B37))
+private val AI_TILE_GRADIENT = listOf(Color(0xD96B5BFF), Color(0xBB2CC9E8))
+private val EMPTY_PLAYLISTS_SHELF = HomeShelf(PLAYLISTS, emptyList())
+
 @Composable
 private fun PlaylistShelf(
     shelf: HomeShelf,
@@ -350,6 +350,7 @@ private fun PlaylistShelf(
                     subtitle = stringResource(Res.string.import_spotify_subtitle),
                     onClick = onImportSpotifyPlaylist,
                     logo = Res.drawable.spotify_logo,
+                    accentGradient = SPOTIFY_TILE_GRADIENT,
                 )
             }
             if (onImportAiPlaylist != null) {
@@ -358,6 +359,7 @@ private fun PlaylistShelf(
                     label = stringResource(Res.string.import_ai_playlist),
                     subtitle = stringResource(Res.string.import_ai_playlist_subtitle),
                     onClick = onImportAiPlaylist,
+                    accentGradient = AI_TILE_GRADIENT,
                 )
             }
         }

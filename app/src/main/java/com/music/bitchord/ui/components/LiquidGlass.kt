@@ -140,6 +140,10 @@ private const val DARK_INDICATOR_OPACITY = 0.14f
  * refraction or shadow rendering. When Liquid Glass is disabled or unsupported,
  * [fallbackColor] preserves the control's existing filled appearance.
  */
+/** Stable singleton lambdas so [Modifier.drawBackdrop] never invalidates its GPU cache on recomposition. */
+private val DEFAULT_GLASS_HIGHLIGHT: () -> Highlight? = { Highlight.Default }
+private val DEFAULT_GLASS_SHADOW: () -> Shadow? = { Shadow.Default }
+
 @Composable
 fun Modifier.lightweightLiquidGlass(
     shape: CornerBasedShape,
@@ -151,7 +155,7 @@ fun Modifier.lightweightLiquidGlass(
     } else {
         Color(0xFF121212)
     }
-    val shapeProvider = ShapeProvider { shape }
+    val shapeProvider = remember(shape) { ShapeProvider { shape } }
 
     return clip(shape)
         .background(
@@ -162,7 +166,7 @@ fun Modifier.lightweightLiquidGlass(
             if (useGlass) {
                 HighlightElement(
                     shapeProvider = shapeProvider,
-                    highlight = { Highlight.Default },
+                    highlight = DEFAULT_GLASS_HIGHLIGHT,
                 )
             } else {
                 Modifier
@@ -187,7 +191,7 @@ fun Modifier.liquidGlassRim(shape: CornerBasedShape): Modifier {
     return then(
         HighlightElement(
             shapeProvider = shapeProvider,
-            highlight = { Highlight.Default },
+            highlight = DEFAULT_GLASS_HIGHLIGHT,
         ),
     )
 }
@@ -231,9 +235,15 @@ fun Modifier.liquidGlass(
     val lowEndFrostScale = if (DevicePerformance.isLowEnd) 0.20f else FROST_RESOLUTION_SCALE
     val resolutionScale = if (glassPerformance) lowEndFrostScale else if (DevicePerformance.isMidOrLowEnd) 0.25f else GLASS_RESOLUTION_SCALE
     val blurRadiusDp = if (glassPerformance) FROST_BLUR_RADIUS_DP else BLUR_RADIUS_DP
-    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
-    val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
-    val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale
+    val blurPx = remember(density, blurRadiusDp, resolutionScale) {
+        with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
+    }
+    val lensHeightPx = remember(density, resolutionScale) {
+        with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
+    }
+    val lensAmountPx = remember(density, resolutionScale) {
+        with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale
+    }
     val themeTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
         Color(0xFFFAFAFA)
     } else {
@@ -241,13 +251,13 @@ fun Modifier.liquidGlass(
     }
     val surfaceTintColor = surfaceTint ?: themeTint.copy(alpha = SURFACE_OPACITY)
 
-    return drawBackdrop(
-        backdrop = backdrop,
-        shape = { shape },
-        effects = {
+    val shapeLambda = remember(shape) { { shape } }
+    val effectsLambda = remember(blurPx, lensHeightPx, lensAmountPx, glassPerformance) {
+        val useLens = !glassPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val block: com.music.bitchord.ui.components.backdrop.BackdropEffectScope.() -> Unit = {
             colorControls(saturation = 1f + 0.5f * VIBRANCY)
             blur(blurPx)
-            if (!glassPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (useLens) {
                 lens(
                     refractionHeight = lensHeightPx,
                     refractionAmount = lensAmountPx,
@@ -255,12 +265,23 @@ fun Modifier.liquidGlass(
                     chromaticAberration = true,
                 )
             }
-        },
-        highlight = { Highlight.Default },
-        shadow = { Shadow.Default },
-        onDrawSurface = {
+        }
+        block
+    }
+    val surfaceDrawLambda = remember(surfaceTintColor) {
+        val block: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
             drawRect(color = surfaceTintColor, size = size)
-        },
+        }
+        block
+    }
+
+    return drawBackdrop(
+        backdrop = backdrop,
+        shape = shapeLambda,
+        effects = effectsLambda,
+        highlight = DEFAULT_GLASS_HIGHLIGHT,
+        shadow = DEFAULT_GLASS_SHADOW,
+        onDrawSurface = surfaceDrawLambda,
         exportedBackdrop = exportedBackdrop,
         backdropScale = resolutionScale,
     )

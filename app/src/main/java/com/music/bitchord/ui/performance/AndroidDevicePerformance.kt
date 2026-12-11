@@ -31,6 +31,7 @@ object AndroidDevicePerformance {
         }
         val hardware = "${Build.HARDWARE} ${Build.BOARD} $socModel".lowercase(Locale.ROOT)
         val entryLevelSoc = ENTRY_SOC_MARKERS.any { hardware.contains(it) }
+        val midLowSoc = MID_LOW_SOC_MARKERS.any { hardware.contains(it) }
 
         val veryLowRam = isLowRamDevice || (totalRam in 1L..(3_300_000_000L)) || memoryClassMb <= 128
         val lowEnd = veryLowRam ||
@@ -38,7 +39,7 @@ object AndroidDevicePerformance {
             memoryClassMb <= 192 ||
             cpuCores <= 6 ||
             entryLevelSoc
-        val midOrLowEnd = lowEnd || (totalRam in 1L..(6_600_000_000L))
+        val midOrLowEnd = lowEnd || midLowSoc || (totalRam in 1L..(6_600_000_000L))
 
         DevicePerformance.configure(
             lowEnd = lowEnd,
@@ -58,5 +59,11 @@ object AndroidDevicePerformance {
         "unisoc", "ums9", "sc9863", "t606", "t610", "t612", "t616", "t618", "t620",
         "sm4250", "sm4350", "sm4375", "sm6115", "sm6225", "sm6375",
         "sdm4", "sdm63", "sdm66", "msm89", "exynos850", "exynos7", "s5e3830",
+    )
+
+    private val MID_LOW_SOC_MARKERS = listOf(
+        "mt6833", "mt6835", "mt6853", "mt6855", "mt6877",
+        "dimensity 700", "dimensity 810", "dimensity 6020", "dimensity 6080", "dimensity 6100", "dimensity 6300", "dimensity 7020",
+        "sm6450", "sm7125", "sm7150", "s5e8535", "exynos1330",
     )
 }

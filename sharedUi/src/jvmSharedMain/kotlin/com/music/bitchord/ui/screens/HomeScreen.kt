@@ -9,9 +9,15 @@ import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.foundation.Image
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.music.bitchord.ui.components.longPressMenuClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +55,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -860,32 +868,65 @@ internal fun NewShelfCard(
     modifier: Modifier = Modifier.width(SHELF_CARD_WIDTH),
     /** A full-colour mark drawn in place of [icon], for a card that stands for a brand. */
     logo: DrawableResource? = null,
+    /** Optional glass gradient tint behind the card tile for visual distinction. */
+    accentGradient: List<Color>? = null,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "newShelfCardScale",
+    )
+    val cardShape = remember { RoundedCornerShape(14.dp) }
+    val bgBrush = remember(accentGradient) {
+        accentGradient?.let { Brush.linearGradient(it) }
+    }
+    val rimBrush = remember(accentGradient) {
+        val accent = accentGradient?.firstOrNull() ?: Color.White
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.28f),
+                accent.copy(alpha = 0.30f),
+                Color.White.copy(alpha = 0.08f),
+            ),
+        )
+    }
+
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .scale(scale)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .clip(cardShape)
+                .then(
+                    if (bgBrush != null) {
+                        Modifier
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .background(bgBrush)
+                    } else {
+                        Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                    },
+                )
+                .border(width = 0.85.dp, brush = rimBrush, shape = cardShape),
             contentAlignment = Alignment.Center,
         ) {
             if (logo != null) {
-                // The mark is a disc with the bars cut out, so tinting it
-                // leaves the bars clear: white on dark, black on light.
                 Icon(
                     painter = painterResource(logo),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onBackground,
+                    tint = if (accentGradient != null) Color.White else MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.size(44.dp),
                 )
             } else {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = if (accentGradient != null) Color.White else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(34.dp),
                 )
             }

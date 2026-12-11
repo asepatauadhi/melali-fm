@@ -109,7 +109,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1969,47 +1974,70 @@ fun SettingsScreen(
             row(appIconTitle, "icon", "launcher", "logo") {
                 var selectedIcon by remember { mutableStateOf(AppIcon.current(context)) }
                 SettingsRow(icon = SfIcons.Apps, title = appIconTitle)
-                Row(
+                LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                        .padding(bottom = 14.dp),
+                    contentPadding = PaddingValues(horizontal = ROW_INSET),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    AppIcon.entries.forEach { option ->
+                    items(
+                        items = AppIcon.entries,
+                        key = { it.alias },
+                        contentType = { "app_icon_tile" },
+                    ) { option ->
                         val selected = option == selectedIcon
+                        val tileScale by animateFloatAsState(
+                            targetValue = if (selected) 1.04f else 0.96f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            label = "iconTileScale",
+                        )
                         Column(
                             modifier = Modifier
                                 .width(84.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .scale(tileScale)
+                                .clip(RoundedCornerShape(18.dp))
+                                .then(
+                                    if (selected) {
+                                        Modifier
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                            .border(
+                                                width = 1.5.dp,
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                                                shape = RoundedCornerShape(18.dp),
+                                            )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .clickable {
                                     selectedIcon = option
                                     AppIcon.apply(context, option)
                                 }
-                                .padding(vertical = 6.dp),
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            // A glass foreground holds the finished icon in its own shape on the
-                            // central 72 of 108 dp: scaled 1.5× it fills the tile as designed.
-                            // Only the default goes through an adaptive mask.
                             val preview = option.previewRes
-                            if (preview == null) {
-                                AndroidView(
-                                    factory = { ctx ->
-                                        android.widget.ImageView(ctx).apply { setImageResource(option.iconRes) }
-                                    },
-                                    modifier = Modifier
-                                        .size(68.dp)
-                                        .clip(RoundedCornerShape(22.dp)),
-                                )
-                            } else {
+                            if (preview != null) {
                                 Image(
                                     painter = painterResource(preview),
                                     contentDescription = null,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier
-                                        .size(68.dp)
+                                        .size(64.dp)
                                         .scale(1.5f),
+                                )
+                            } else {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        android.widget.ImageView(ctx).apply { setImageResource(option.iconRes) }
+                                    },
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(RoundedCornerShape(20.dp)),
                                 )
                             }
                             Text(
