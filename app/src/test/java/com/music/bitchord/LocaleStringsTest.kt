@@ -62,6 +62,11 @@ class LocaleStringsTest(private val tag: String) {
         internal fun tagToQualifier(tag: String): String = when (tag) {
             "zh-CN" -> "zh"
             "zh-TW" -> "zh-rTW"
+            "id-XA" -> "id-rXA"
+            "id-XB" -> "id-rXB"
+            "id-XC" -> "id-rXC"
+            "id-XD" -> "id-rXD"
+            "id-XE" -> "id-rXE"
             else -> tag
         }
     }

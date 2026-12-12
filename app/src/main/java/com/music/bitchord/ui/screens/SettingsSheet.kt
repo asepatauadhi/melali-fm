@@ -2076,21 +2076,54 @@ fun SettingsScreen(
             MessageState(stringResource(R.string.settings_search_empty, searchQuery))
         }
 
-        // The version line is the page's colophon, not a setting: it belongs to
-        // the whole list, so it goes when the list is narrowed to a few rows.
+        // Credits & colophon at the bottom of the main Settings page.
         if (section == null && searchQuery.isBlank()) {
-        Text(
-            text = buildAnnotatedString {
-                append("melali.fm $version")
-                append("\nOptimized Edition · YouTube Music & Listen Together")
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp, bottom = 8.dp),
-        )
+            SettingsGroup(header = stringResource(R.string.credits_header)) {
+                SettingsRow(
+                    icon = SfIcons.Person,
+                    title = "Adhi",
+                    subtitle = stringResource(R.string.credits_adhi_subtitle),
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://github.com/asepatauadhi/melali-fm"),
+                                ),
+                            )
+                        }
+                    },
+                )
+                RowDivider()
+                SettingsRow(
+                    icon = SfIcons.MusicNote,
+                    title = "BitChord",
+                    subtitle = stringResource(R.string.credits_bitchord_subtitle),
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://github.com/kushagrasinghx/BitChord"),
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
+
+            Text(
+                text = buildAnnotatedString {
+                    append("melali.fm $version")
+                    append("\nCrafted by Adhi · Built on BitChord")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp, bottom = 12.dp),
+            )
         }
     }
 

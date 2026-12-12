@@ -7,6 +7,13 @@
     <locale android:name="pl" />
     <locale android:name="pt" />
     <locale android:name="id" />
+    <locale android:name="id-XA" />
+    <locale android:name="id-XB" />
+    <locale android:name="jv" />
+    <locale android:name="su" />
+    <locale android:name="id-XC" />
+    <locale android:name="id-XD" />
+    <locale android:name="id-XE" />
     <locale android:name="hi" />
     <locale android:name="ja" />
     <locale android:name="ru" />

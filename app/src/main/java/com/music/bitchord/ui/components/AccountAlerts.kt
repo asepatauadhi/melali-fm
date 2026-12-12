@@ -881,8 +881,7 @@ private fun ChoiceRow(
     }
 }
 
-/** The scrim + frosted card frame shared by every UIAlertController-style dialog. */
-@OptIn(ExperimentalHazeMaterialsApi::class)
+/** Unified Floating Apple iOS 26 Liquid Glass sheet shared by every dialog in the app. */
 @Composable
 internal fun AlertScaffold(
     hazeState: HazeState,
@@ -893,42 +892,14 @@ internal fun AlertScaffold(
      * surface the reduced-blur setting uses; see [InfoAlert]'s `inOwnWindow`.
      */
     frosted: Boolean = true,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(ALERT_CORNER)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SCRIM_COLOR)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onDismiss,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .width(ALERT_WIDTH)
-                .clip(shape)
-                .then(
-                    if (reduceDynamicBlur || !frosted) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
-                    } else {
-                        Modifier.optimizedHazeEffect(
-                            state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
-                        )
-                    },
-                )
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                    onClick = {},
-                ),
-            content = content,
-        )
-    }
+    LiquidGlassAlertSheet(
+        hazeState = hazeState,
+        onDismiss = onDismiss,
+        modifier = modifier,
+        frosted = frosted,
+        content = content,
+    )
 }

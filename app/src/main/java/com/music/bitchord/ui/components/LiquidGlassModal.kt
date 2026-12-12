@@ -856,3 +856,206 @@ internal fun glassWellStroke(): Color {
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     return if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.13f)
 }
+
+/**
+ * Drop-in Floating Apple iOS 26 Liquid Glass sheet frame used by [AlertScaffold]
+ * and every legacy dialog (Language, Channels, Lyrics Sources, Translation, Update,
+ * Account alerts) so 100% of popups share the exact same Liquid Glass refraction,
+ * zero-skip 2-frame pre-warm spring entrance, animated exit, and swipe-down gesture.
+ */
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+internal fun LiquidGlassAlertSheet(
+    hazeState: HazeState,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    frosted: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+
+    val appReduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val systemAnimOff = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+    val reduceMotion = appReduceAnimation || systemAnimOff
+
+    val progress = remember { Animatable(0f) }
+    val dragOffsetPx = remember { Animatable(0f) }
+    var dismissing by remember { mutableStateOf(false) }
+    val dismissThresholdPx = with(density) { 96.dp.toPx() }
+    val entrySlidePx = with(density) { 128.dp.toPx() }
+
+    LaunchedEffect(Unit) {
+        haptics.play(Haptic.Expand)
+        withFrameNanos { }
+        withFrameNanos { }
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = if (reduceMotion) {
+                tween(durationMillis = 140, easing = FastOutSlowInEasing)
+            } else {
+                spring(dampingRatio = 0.85f, stiffness = 350f)
+            },
+        )
+    }
+
+    fun animateAndDismiss() {
+        if (dismissing) return
+        dismissing = true
+        scope.launch {
+            progress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = if (reduceMotion) 100 else 190,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+            onDismiss()
+        }
+    }
+
+    val useLiquidGlass = frosted && LocalLiquidGlassEnabled.current && isGlassSupported()
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+
+    val glassSurfaceTint = remember(isLight) {
+        if (isLight) Color(0xFFFAFAFC).copy(alpha = 0.56f)
+        else Color(0xFF121316).copy(alpha = 0.46f)
+    }
+    val fallbackRimBrush = remember(isLight) {
+        Brush.linearGradient(
+            if (isLight) {
+                listOf(Color.White.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.08f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f))
+            },
+        )
+    }
+
+    val dragModifier = Modifier.draggable(
+        enabled = !dismissing,
+        orientation = Orientation.Vertical,
+        state = rememberDraggableState { delta ->
+            scope.launch {
+                val cur = dragOffsetPx.value
+                val next = if (cur + delta < 0f) (cur + delta * 0.16f).coerceAtLeast(-34f) else cur + delta
+                dragOffsetPx.snapTo(next)
+            }
+        },
+        onDragStopped = { velocity ->
+            scope.launch {
+                if (dragOffsetPx.value > dismissThresholdPx || velocity > 900f) {
+                    haptics.play(Haptic.Tap)
+                    animateAndDismiss()
+                } else {
+                    dragOffsetPx.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+                    )
+                }
+            }
+        },
+    )
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val dragFade = 1f - (dragOffsetPx.value / (dismissThresholdPx * 2.8f)).coerceIn(0f, 0.7f)
+                    alpha = (progress.value * dragFade).coerceIn(0f, 1f)
+                }
+                .background(Color.Black.copy(alpha = if (isLight) 0.22f else 0.36f))
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                    enabled = !dismissing,
+                    onClick = { animateAndDismiss() },
+                ),
+        )
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 10.dp, vertical = 10.dp)
+                .fillMaxWidth()
+                .widthIn(max = 430.dp)
+                .graphicsLayer {
+                    val p = progress.value
+                    val dy = dragOffsetPx.value
+                    alpha = (p * 2.2f).coerceIn(0f, 1f)
+                    if (!reduceMotion) {
+                        translationY = lerp(entrySlidePx, 0f, p) + dy
+                        val dragScale = 1f - (dy / 3200f).coerceIn(0f, 0.04f)
+                        val s = lerp(0.93f, 1f, p) * dragScale
+                        scaleX = s
+                        scaleY = s
+                        transformOrigin = TransformOrigin(0.5f, 0.90f)
+                    } else {
+                        translationY = dy
+                    }
+                }
+                .then(
+                    when {
+                        useLiquidGlass && !reduceDynamicBlur ->
+                            Modifier.liquidGlass(shape = SHEET_SHAPE, surfaceTint = glassSurfaceTint)
+                        frosted && !reduceDynamicBlur ->
+                            Modifier
+                                .clip(SHEET_SHAPE)
+                                .optimizedHazeEffect(
+                                    state = hazeState,
+                                    style = menuFrost(
+                                        fill = if (isLight) Color(0xFFF6F6F8) else Color(0xFF18191D),
+                                        alpha = 0.78f,
+                                    ),
+                                )
+                                .border(0.75.dp, fallbackRimBrush, SHEET_SHAPE)
+                        else ->
+                            Modifier
+                                .clip(SHEET_SHAPE)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(0.75.dp, fallbackRimBrush, SHEET_SHAPE)
+                    },
+                )
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                    onClick = {},
+                ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(dragModifier)
+                        .padding(bottom = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(38.dp)
+                            .height(4.5.dp)
+                            .clip(PILL_SHAPE)
+                            .background(
+                                if (isLight) Color.Black.copy(alpha = 0.18f)
+                                else Color.White.copy(alpha = 0.28f),
+                            ),
+                    )
+                }
+                content()
+            }
+        }
+    }
+}

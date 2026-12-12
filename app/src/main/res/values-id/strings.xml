@@ -1611,4 +1611,7 @@
     <string name="enhanced_music_randomizer_subtitle">Algoritma antrean otomatis pintar ala Spotify yang memadukan suasana, selera, dan penemuan lagu baru</string>
     <string name="yo_easter_egg_subtitle">Ketuk untuk memunculkan notifikasi</string>
     <string name="yo_notification_channel">Notifikasi melali.fm</string>
+    <string name="credits_header">Kredit</string>
+    <string name="credits_adhi_subtitle">Pembuat &amp; pengembang optimasi melali.fm</string>
+    <string name="credits_bitchord_subtitle">Fondasi open-source asli (kushagrasinghx/BitChord)</string>
 </resources>

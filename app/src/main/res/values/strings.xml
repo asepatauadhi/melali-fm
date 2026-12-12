@@ -245,6 +245,13 @@
     <string name="polish">Polish</string>
     <string name="portuguese">Portuguese</string>
     <string name="indonesian">Indonesian</string>
+    <string name="indonesian_casual" translatable="false">Indonesia Santai (Ga Baku)</string>
+    <string name="balinese_andap" translatable="false">Basa Bali (Andap / Kasar)</string>
+    <string name="javanese" translatable="false">Basa Jawa (Ngoko)</string>
+    <string name="sundanese" translatable="false">Basa Sunda</string>
+    <string name="papuan_malay" translatable="false">Melayu Papua</string>
+    <string name="minangkabau" translatable="false">Baso Minang</string>
+    <string name="betawi" translatable="false">Bahasa Betawi</string>
     <string name="hindi">Hindi</string>
     <string name="japanese">Japanese</string>
     <string name="russian">Russian</string>
@@ -1523,4 +1530,7 @@
     <string name="yo_easter_egg_subtitle">Tap to send a notification</string>
     <string name="yo_notification_text" translatable="false">Yo</string>
     <string name="yo_notification_channel">melali.fm Alerts</string>
+    <string name="credits_header" translatable="false">Credits</string>
+    <string name="credits_adhi_subtitle" translatable="false">Creator &amp; optimizer of melali.fm</string>
+    <string name="credits_bitchord_subtitle" translatable="false">Original open-source foundation (kushagrasinghx/BitChord)</string>
 </resources>

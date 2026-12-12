@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,11 +56,14 @@ internal fun SongInfoDialog(song: Song, onDismiss: () -> Unit) {
     val onSurface = MaterialTheme.colorScheme.onSurface
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val cardShape = remember { RoundedCornerShape(30.dp).continuous() }
         Column(
             Modifier
-                .width(ALERT_WIDTH)
-                .clip(RoundedCornerShape(ALERT_CORNER))
-                .background(MaterialTheme.colorScheme.surface),
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 420.dp)
+                .clip(cardShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(0.75.dp, onSurface.copy(alpha = 0.14f), cardShape),
         ) {
             Column(
                 Modifier

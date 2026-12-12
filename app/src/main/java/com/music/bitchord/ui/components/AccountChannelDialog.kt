@@ -72,107 +72,74 @@ fun AccountChannelDialog(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val shape = RoundedCornerShape(ALERT_CORNER)
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SCRIM_COLOR)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onDismiss,
-            ),
-        contentAlignment = Alignment.Center,
+    AlertScaffold(
+        hazeState = hazeState,
+        onDismiss = onDismiss,
+        modifier = modifier,
     ) {
         Column(
             modifier = Modifier
-                .width(ALERT_WIDTH)
-                .clip(shape)
-                .then(
-                    if (reduceDynamicBlur) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
-                    } else {
-                        Modifier.hazeEffect(
-                            state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
-                        )
-                    },
-                )
-                // Swallows the tap before it reaches the scrim behind, so
-                // touching the card itself never dismisses it.
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                    onClick = {},
-                ),
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 19.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = "Listen as",
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.W600,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = when {
-                        loading && channels.isEmpty() -> "Looking up your channels…"
-                        channels.isEmpty() ->
-                            "Couldn't list this account's channels. You can still pick " +
-                                "one in YouTube Music itself."
-                        else ->
-                            "Your library, likes and history come from the channel " +
-                                "you pick here."
-                    },
-                    modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-                if (loading && channels.isEmpty()) {
-                    Spacer(Modifier.padding(top = 12.dp))
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-
-            channels.forEach { channel ->
-                AlertRule()
-                ChannelRow(
-                    channel = channel,
-                    selected = channel.key == selectedKey,
-                    onClick = {
-                        onSelect(channel)
-                        onDismiss()
-                    },
-                )
-            }
-
-            AlertRule()
-            // The route that cannot be wrong about what exists. YouTube's own
-            // Accounts list is the authority on which channels this login has,
-            // and picking there means the session is read from a page already
-            // showing the chosen channel rather than assembled from ids.
-            AlertAction(
-                label = "Choose in YouTube Music",
-                emphasised = channels.isEmpty(),
-                onClick = onChooseInYouTube,
+            Text(
+                text = "Listen as",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
             )
-            AlertRule()
-            AlertAction(label = "Close", emphasised = false, onClick = onDismiss)
+            Text(
+                text = when {
+                    loading && channels.isEmpty() -> "Looking up your channels…"
+                    channels.isEmpty() ->
+                        "Couldn't list this account's channels. You can still pick " +
+                            "one in YouTube Music itself."
+                    else ->
+                        "Your library, likes and history come from the channel " +
+                            "you pick here."
+                },
+                modifier = Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
+                textAlign = TextAlign.Center,
+            )
+            if (loading && channels.isEmpty()) {
+                Spacer(Modifier.padding(top = 12.dp))
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
+
+        channels.forEach { channel ->
+            AlertRule()
+            ChannelRow(
+                channel = channel,
+                selected = channel.key == selectedKey,
+                onClick = {
+                    onSelect(channel)
+                    onDismiss()
+                },
+            )
+        }
+
+        AlertRule()
+        AlertAction(
+            label = "Choose in YouTube Music",
+            emphasised = channels.isEmpty(),
+            onClick = onChooseInYouTube,
+        )
+        AlertRule()
+        AlertAction(label = "Close", emphasised = false, onClick = onDismiss)
     }
 }
 
